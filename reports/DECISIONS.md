@@ -203,3 +203,50 @@ A ROC é binária (T3), por isso cada classe é comparada com as outras duas (on
 | Embedded (LASSO, Ridge) | **Não usados como seleção à parte** | As árvores, o Random Forest e o AdaBoost já fazem seleção implícita de features (T9). LASSO/Ridge pertencem a modelos lineares regularizados que não estão na lista de classificadores do enunciado (3.4). |
 
 > **Leakage [R-AVAL-1]:** estes rankings (KW e ROC-AUC) foram calculados no treino todo e servem para **analisar e reportar**. A seleção usada nos modelos é feita **dentro do Pipeline**, ajustada em cada fold, com o número de features k como hiperparâmetro escolhido na validação (Parte 8).
+
+---
+
+## Parte 7 — Redução de dimensionalidade: PCA e LDA (T4)
+
+Feito no treino todo (11 998 pacientes, 25 colunas do pré-processamento), notebook 7.0, **só para analisar**. Nos modelos o PCA/LDA entram dentro do Pipeline, ajustados em cada fold (Parte 8).
+
+| # | Decisão | Escolha | Justificação |
+|---|---|---|---|
+| D12 | Dados do PCA | **As 25 colunas do pré-processamento** | São os mesmos dados que o Pipeline usa na Parte 8, por isso a análise fica coerente. Ressalva: as 15 colunas de one-hot (0/1) não estão standardizadas, logo o critério de Kaiser (λ > 1) serve só de referência; o nº de componentes decide-se pela % de variância acumulada e pelo scree plot. |
+
+### Verificação com o exemplo do slide (NumPy)
+C = [[1; 0,75]; [0,75; 1]] → λ = 0,25 e 1,75, vetores próprios ±(1, −1)/√2 e (1, 1)/√2. ✅ Igual ao slide (o sinal de um vetor próprio é arbitrário).
+
+### PCA — quantas componentes
+| Critério | Resultado |
+|---|---|
+| 90% da variância | **12 componentes** (PC11 = 89,8%, PC12 = 91,8%) |
+| Kaiser (λ > 1) | 4 componentes (só referência, ver D12) |
+| Scree plot | cotovelo em PC4 → PC5 (λ cai de 1,13 para 0,76); patamar PC5–PC7; nova queda em PC8 |
+
+- **Σλ ≈ 12, não 25.** Num conjunto todo standardizado Σλ = D (T4). Aqui as 10 colunas standardizadas dão 10 e as 15 de one-hot só ~2 (variância de uma 0/1 é p(1 − p) ≤ 0,25). O PCA "vê" sobretudo as numéricas; as categóricas pesam pouco.
+- Reduzir de 25 para 12 para guardar 90% é uma redução modesta: a variância está espalhada por muitas direções.
+
+### PCA — o que representam as componentes (loadings)
+| | Pesos principais | Interpretação |
+|---|---|---|
+| PC1 (27,2%) | bmi 0,43, cintura 0,42, FBS 0,34, sistólica 0,33, HbA1c 0,33 (todos positivos) | "perfil metabólico geral": gordura, glicemia e pressão sobem juntas |
+| PC2 (13,4%) | HbA1c +0,51, FBS +0,50, cintura −0,38, bmi −0,37 | contraste glicemia vs gordura |
+
+Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ HbA1c, bmi ≈ cintura): com r > 0,9 o PCA trata cada par como uma só direção.
+
+### Projeções PCA vs LDA
+- **PCA (PC1 × PC2):** há um gradiente Low → High ao longo da PC1, mas as três classes sobrepõem-se muito. A PC1 tem a maior variância mas mistura a glicemia (discrimina muito) com a gordura (discrimina pouco). O PCA não usa as classes: a direção de maior variância não é necessariamente a que separa. É o aviso do T4 ("o PCA pode deitar fora a direção que separa").
+- **LDA (LD1 × LD2):** a LD1 separa claramente Low (à direita) de High (à esquerda); a Moderate fica no meio, sobreposta às duas, a mesma conclusão da ROC-AUC (Parte 6).
+- **LD1 explica 98,7% da separação, LD2 só 1,3%.** Na prática o problema é **unidimensional**: as classes estão ordenadas ao longo de um eixo (Low → Moderate → High) dominado pela glicemia. Faz sentido, porque o risco é ordinal.
+- **O LDA dá no máximo c − 1 = 2 componentes:** S_B é construída com as c médias das classes, ligadas pela média global, por isso tem no máximo 2 valores próprios não nulos.
+
+### Opções de redução a comparar na Parte 8 (impacto no desempenho, enunciado 3.3)
+| Opção | Porquê |
+|---|---|
+| Sem redução (25 colunas) | referência |
+| PCA, 4 componentes | Kaiser / cotovelo do scree |
+| PCA, 12 componentes | 90% da variância |
+| LDA, 2 componentes (e talvez só 1) | supervisionado; LD1 = 98,7% |
+
+**Hipóteses a testar:** (1) o LDA empata ou ganha ao PCA; (2) o PCA com 4 componentes pode piorar os classificadores simples, porque mistura glicemia com gordura; (3) um classificador só com a LD1 deve ter quase o mesmo desempenho que com as 25 colunas.
