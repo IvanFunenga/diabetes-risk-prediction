@@ -150,4 +150,56 @@ Implementado com o `scipy` (o enunciado permite usar funções existentes, 3.5).
 | D10 (features inúteis) | Só **hours_sleep_per_night** tem H claramente desprezável. O stress é fraco mas não é zero. A sistólica **fica**, ao contrário do que a EDA sugeria. |
 | Nominais | Não avaliadas pelo KW → ROC-AUC (one-vs-rest). |
 
-> **Leakage [R-AVAL-1]:** este ranking foi calculado no treino todo e serve para **analisar e reportar**. A seleção usada nos modelos é feita **dentro do Pipeline**, ajustada em cada fold, com o número de features k como hiperparâmetro escolhido na validação (Parte 8).
+### ROC-AUC one-vs-rest (`sklearn.metrics.roc_auc_score`, treino, notebook 6.0)
+
+A ROC é binária (T3), por isso cada classe é comparada com as outras duas (one-vs-rest). Cada feature é usada sozinha como "pontuação". Se AUC < 0,5 a feature funciona ao contrário (valores baixos indicam a classe) e usa-se max(AUC, 1 − AUC), como no slide. As nominais são avaliadas por categoria (uma coluna 0/1 por categoria, "Unknown" incluído), o que o KW não permitia.
+
+| Feature | AUC High vs resto | AUC macro (média das 3) | Posição no KW |
+|---|---|---|---|
+| fasting_blood_sugar | 0,949 | 0,860 | 1 |
+| hba1c_level | 0,942 | 0,853 | 2 |
+| bmi | 0,658 | 0,637 | 4 |
+| age | 0,658 | 0,649 | 3 |
+| waist_circumference_cm | 0,646 | 0,626 | 5 |
+| blood_pressure_systolic | 0,619 | 0,608 | 6 |
+| physical_activity_level | 0,593 | 0,576 | 9 |
+| blood_pressure_diastolic | 0,592 | 0,584 | 7 |
+| family_history_diabetes | 0,564 | 0,568 | 8 |
+| stress_level | 0,547 | 0,548 | 10 |
+| hours_sleep_per_night | 0,519 | 0,520 | 11 |
+| todas as categorias de gender, diet_type, smoking_status, alcohol_consumption, income_bracket | 0,500 – 0,518 | 0,500 – 0,510 | — |
+
+### Observações
+- **A ROC-AUC confirma o KW:** a glicemia domina (FBS 0,949, HbA1c 0,942), a sistólica não é inútil (6.ª nos dois), o sono é a pior das numéricas (0,519).
+- **D9 confirmada pelos dois critérios:** FBS > HbA1c (0,949 > 0,942; a curva ROC da FBS está sempre um pouco acima da da HbA1c) e bmi > cintura (0,658 > 0,646).
+- **Nominais:** todas as categorias ficam entre 0,500 e 0,518, praticamente o acaso. Confirma a EDA (diferenças de 1–2 pp) → fortes candidatas a sair (D10).
+- **A classe Moderate é a mais difícil de separar** (AUC por classe, sem correção):
+
+| Feature | Low vs resto | Moderate vs resto | High vs resto |
+|---|---|---|---|
+| fasting_blood_sugar | 0,089 (→ 0,911 invertida) | 0,721 | 0,949 |
+| hba1c_level | 0,098 (→ 0,902) | 0,714 | 0,942 |
+| bmi | 0,342 (→ 0,658) | 0,595 | 0,658 |
+| age | 0,325 (→ 0,675) | 0,616 | 0,658 |
+
+  O 0,089 da Low quer dizer "FBS baixa indica Low" (regra invertida → 1 − 0,089 = 0,911). A Moderate fica muito abaixo porque é a classe do meio: um só limiar separa "baixos" de "altos" mas não isola o meio (seriam precisos dois limiares). É também por isso que a AUC macro (0,860) é menor que a AUC High (0,949). No gráfico das curvas ROC da FBS por classe vê-se isto diretamente: a curva da Moderate começa **abaixo da diagonal** (forma em S), porque os limiares mais altos de FBS apanham primeiro os High, que para esta curva são "negativos". **Hipótese para a Parte 8:** a maioria dos erros dos classificadores deve ser Low ↔ Moderate e Moderate ↔ High, e quase nenhum Low ↔ High (a confirmar na matriz de confusão).
+- **Teto da AUC nas features binárias:** com uma feature 0/1 só há um limiar, e a AUC fica 0,5 + (P(Yes | High) − P(Yes | resto)) / 2 = 0,5 + (0,457 − 0,330) / 2 = 0,564, exatamente o valor obtido. Uma AUC "baixa" numa binária não quer dizer que seja inútil: pode ajudar em conjunto com outras. É o mesmo efeito dos empates no KW. A `physical_activity_level`, com 3 níveis, já sobe para 7.º (0,593), acima da diastólica.
+- **Limiar de Youden da FBS (High vs resto), lido no gráfico:** no "joelho" da curva, perto de FPR ≈ 0,12–0,15 e SS ≈ 0,87–0,90. Na prática, um único limiar de FBS apanha ~88% dos High à custa de ~13% de falsos positivos.
+
+### Resumo KW + ROC-AUC (indicativo; a seleção final é feita no Pipeline)
+| Grupo | Features | Veredicto |
+|---|---|---|
+| Fortes | FBS (redundante com HbA1c) | manter a FBS |
+| Médias | age, bmi (redundante com cintura), sistólica, diastólica, physical_activity, family_history | manter |
+| Fracas | stress | dúvida: decide o k no Pipeline |
+| Inúteis | sono, gender, diet_type, smoking_status, alcohol_consumption, income_bracket | candidatas a sair |
+
+### Métodos de seleção não usados
+| Método (T3) | Decisão | Justificação |
+|---|---|---|
+| Fisher score | **Não usado** | Não está na lista do enunciado (3.3: KW, ROC-AUC e correlação). É binário, (m₁ − m₂)² / (σ₁² + σ₂²), e para 3 classes teria de ser one-vs-rest ou a versão multiclasse (variância entre / dentro das classes, o F da ANOVA). Mede o mesmo que o KW, mas de forma **paramétrica** (médias e variâncias em vez de ranks), por isso é mais sensível aos outliers, que aqui estão concentrados nos High. Com a FBS e a HbA1c tão destacadas, o ranking seria praticamente o mesmo. O critério de Fisher é aplicado de forma multivariada no **Fisher LDA** (Parte 7), J(w) = wᵀS_B w / wᵀS_W w. |
+| mRMR | **Não usado** | Não está na lista do enunciado (3.3). Procura features relevantes e pouco redundantes, o que aqui já é feito em dois passos: relevância com KW e ROC-AUC, redundância com a correlação. Com só dois pares redundantes e muito claros (bmi/cintura r = 0,94; FBS/HbA1c r = 0,91), a resposta seria a mesma (manter FBS e bmi). |
+| Wrappers (RFE-SVM, seleção sequencial) | **Não usados** | Não estão no enunciado. São caros: cada subconjunto obriga a treinar e validar o classificador (25 colunas × 15 folds × 9 classificadores). Escolhem features para um classificador específico, o que tornaria a comparação entre os 9 menos direta. Testar muitos subconjuntos pode sobreajustar a validação (comparações múltiplas, T2). Alternativa usada: o ranking do KW entra no Pipeline e o **k** é escolhido pelo desempenho do classificador na validação, o que dá parte da vantagem de um wrapper pelo custo de um filtro. |
+| Embedded (LASSO, Ridge) | **Não usados como seleção à parte** | As árvores, o Random Forest e o AdaBoost já fazem seleção implícita de features (T9). LASSO/Ridge pertencem a modelos lineares regularizados que não estão na lista de classificadores do enunciado (3.4). |
+
+> **Leakage [R-AVAL-1]:** estes rankings (KW e ROC-AUC) foram calculados no treino todo e servem para **analisar e reportar**. A seleção usada nos modelos é feita **dentro do Pipeline**, ajustada em cada fold, com o número de features k como hiperparâmetro escolhido na validação (Parte 8).
