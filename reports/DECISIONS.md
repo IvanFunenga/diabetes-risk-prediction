@@ -280,3 +280,47 @@ Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ Hb
 - **O MDC ignora os priors** (60/25/15): trata as três classes como igualmente prováveis, o que empurra decisões para as classes minoritárias. Ajuda a explicar a SS_High alta (~0,74) e a BACC acima do F1.
 - **C⁻¹ calculada sem problemas** nas 25 colunas: o `drop="first"` (D11) evitou a colinearidade do one-hot.
 - O MDC euclidiano passa a ser o **baseline a bater**: qualquer modelo mais complexo tem de ficar acima de F1 ≈ 0,70.
+
+### A3 — Fase 1: todos os classificadores com os parâmetros por omissão (`src/diabetes_risk/models.py`, notebook 8.0)
+
+**Estratégia de afinação (decidida):** (1) todos com os parâmetros por omissão; (2) afinar **todos** com grelhas pequenas (1–2 hiperparâmetros principais de cada um), para nenhum ser descartado sem uma oportunidade justa — alguns parâmetros por omissão do scikit-learn são maus (árvore sem limite de profundidade, kNN com k = 5, SVM com C = 1); (3) aprofundar só os 2–3 melhores, incluindo seleção e redução (KW top-k, PCA, LDA). Os modelos e as grelhas ficam num registo único (`MODELS` em `models.py`, R-EXP-4). `random_state = 42` na árvore, no RF e no AdaBoost. O SVM fica sem `probability=True` (tornava o treino ~5× mais lento), por isso a ROC-AUC do SVM fica em branco nesta fase.
+
+> **Cuidado [R-AVAL-5]:** escolher o melhor hiperparâmetro pela mesma validação cruzada onde se reporta dá um valor ligeiramente otimista. Sem nested CV (≈ 5× mais cara), a estimativa honesta é a do **teste**, que nunca entra na afinação; a validação serve para comparar e escolher.
+
+| Modelo | F1-macro | BACC | SS_High | SP_macro | PR_macro | ROC-AUC |
+|---|---|---|---|---|---|---|
+| **SVM linear** | **0,744 ± 0,009** | 0,731 ± 0,011 | 0,706 ± 0,024 | 0,876 ± 0,005 | **0,762 ± 0,008** | — |
+| Random Forest | 0,737 ± 0,009 | 0,724 ± 0,011 | 0,709 ± 0,023 | 0,872 ± 0,005 | 0,754 ± 0,008 | 0,911 ± 0,005 |
+| SVM RBF | 0,736 ± 0,010 | 0,719 ± 0,012 | 0,686 ± 0,029 | 0,871 ± 0,005 | 0,758 ± 0,009 | — |
+| MDC Mahalanobis | 0,732 ± 0,008 | **0,747 ± 0,008** | 0,736 ± 0,020 | **0,878 ± 0,004** | 0,739 ± 0,009 | — |
+| Fisher LDA | 0,725 ± 0,007 | 0,703 ± 0,009 | 0,624 ± 0,024 | 0,869 ± 0,005 | 0,758 ± 0,006 | **0,913 ± 0,004** |
+| AdaBoost | 0,715 ± 0,013 | 0,709 ± 0,014 | 0,734 ± 0,036 | 0,863 ± 0,008 | 0,724 ± 0,014 | 0,885 ± 0,006 |
+| MDC euclidiano | 0,696 ± 0,007 | 0,711 ± 0,008 | **0,749 ± 0,026** | 0,853 ± 0,003 | 0,699 ± 0,007 | — |
+| Bayes gaussiano (QDA) | 0,696 ± 0,011 | 0,693 ± 0,012 | 0,620 ± 0,029 | 0,863 ± 0,005 | 0,703 ± 0,012 | 0,885 ± 0,008 |
+| kNN (k = 5) | 0,655 ± 0,010 | 0,644 ± 0,011 | 0,643 ± 0,023 | 0,832 ± 0,005 | 0,672 ± 0,010 | 0,847 ± 0,005 |
+| Árvore (sem limite) | 0,651 ± 0,008 | 0,652 ± 0,009 | 0,665 ± 0,024 | 0,833 ± 0,004 | 0,652 ± 0,007 | 0,743 ± 0,007 |
+| Classe maioritária | 0,250 ± 0,000 | 0,333 ± 0,000 | 0,000 ± 0,000 | 0,667 ± 0,000 | 0,200 ± 0,000 | 0,500 ± 0,000 |
+
+### Observações da fase 1
+- **Os 5 primeiros estão empatados:** do SVM linear (0,744) ao Fisher LDA (0,725) são 1,9 pp, com desvios padrão ~0,009; entre vizinhos a diferença é ≤ 1 dp → ainda não há vencedor (R-AVAL-8). Os modelos complexos não ganham claramente ao MDC de Mahalanobis.
+- **Árvore (0,651) e kNN (0,655) ficam abaixo do baseline euclidiano (0,696)**, como previsto: a árvore sem limite decora o treino (T9) e o kNN com k = 5 é demasiado local (T7). Devem subir com a afinação → confirma a estratégia de afinar todos.
+- **QDA (0,696) não ganha ao LDA:** covariâncias diferentes por classe não ajudam e as fronteiras quadráticas sobreajustam um pouco. O `reg_param` deve aproximá-lo do LDA.
+- **Teto aparente em ~0,74:** nenhum modelo passa daí. Hipótese: sobreposição intrínseca das classes, sobretudo a Moderate no meio (Parte 6) → erro de Bayes alto. A afinação dirá se se mantém.
+- **Tempo de treino:** SVM linear (~10–20 s por fold) e SVM RBF (~8–11 s) são os mais lentos; o resto leva menos de 3 s.
+
+### Porque é que o MDC de Mahalanobis fica entre os melhores
+1. **Os dados têm a forma que ele assume.** A LD1 explica 98,7% da separação (Parte 7): as classes estão em fila ao longo de um eixo dominado pela glicemia. Fronteiras lineares entre as médias chegam; não há curvas para os modelos complexos apanharem.
+2. **O C⁻¹ corrige o defeito do euclidiano:** tem em conta as correlações (FBS/HbA1c r = 0,91) e as variâncias diferentes (elipses em vez de bolas, T5) → +3,6 pp de F1. Pelo T6, com classes gaussianas de covariância igual e priors iguais, o MDC de Mahalanobis **é** o classificador de Bayes.
+3. **Ignora os priors, e a métrica recompensa isso:** o F1-macro e a BACC dão o mesmo peso às três classes, tal como o MDC. O Fisher LDA do scikit-learn usa os priors (60/25/15), que puxam as decisões para "Low".
+
+**Experiência (notebook 8.0): Fisher LDA com priors iguais**
+
+| Modelo | F1-macro | BACC | SS_High | PR_macro |
+|---|---|---|---|---|
+| Fisher LDA (priors 60/25/15) | 0,725 ± 0,007 | 0,703 ± 0,009 | 0,624 ± 0,024 | 0,758 ± 0,006 |
+| Fisher LDA (priors iguais) | 0,727 ± 0,007 | 0,742 ± 0,008 | 0,721 ± 0,024 | 0,734 ± 0,008 |
+| MDC Mahalanobis | 0,732 ± 0,008 | 0,747 ± 0,008 | 0,736 ± 0,020 | 0,739 ± 0,009 |
+
+- Com priors iguais, a SS_High do LDA sobe de 0,624 para 0,721 e o LDA passa a comportar-se como o MDC de Mahalanobis: **concordam em 95,5% das previsões**. Não chega a 100% porque o scikit-learn calcula a covariância pooled **ponderada pelo tamanho das classes**, e o nosso MDC usa a **média simples** das três (como no slide).
+- É a confirmação numérica do T6: **Bayes com covariâncias iguais e priors iguais = MDC de Mahalanobis**, e "prevalências diferentes deslocam o limiar" para a classe mais frequente. Os priors sacrificam a SS_High, que controla o pior erro → argumento para testar `class_weight="balanced"` (B1).
+- **Conclusão para o relatório:** um classificador simples empatar com os complexos é uma conclusão, não um defeito. Navalha de Occam (T10): com o mesmo desempenho prefere-se o mais simples. No Free Lunch: neste problema a estrutura é linear e um modelo linear chega.
