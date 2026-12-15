@@ -250,3 +250,33 @@ Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ Hb
 | LDA, 2 componentes (e talvez só 1) | supervisionado; LD1 = 98,7% |
 
 **Hipóteses a testar:** (1) o LDA empata ou ganha ao PCA; (2) o PCA com 4 componentes pode piorar os classificadores simples, porque mistura glicemia com gordura; (3) um classificador só com a LD1 deve ter quase o mesmo desempenho que com as 25 colunas.
+
+---
+
+## Parte 8 — Classificadores (T2, T5–T10)
+
+### A1 — Avaliador comum (`src/diabetes_risk/evaluation.py`)
+- O mesmo para todos os modelos: `RepeatedStratifiedKFold` 5 folds × 3 repetições (seed 42) no treino → **15 resultados**, reportados em média ± desvio padrão. Tudo dentro do `Pipeline` (pré-processamento ajustado em cada fold).
+- Métricas: **F1-macro** (principal), **BACC**, **SS_High**, **SP_macro**, **PR_macro**, **ROC-AUC** (one-vs-rest, macro).
+- **BACC = SS_macro** (média das SS das classes, T2), por isso não se reporta a SS_macro à parte.
+- **SP_macro** não existe no scikit-learn: implementada à mão (SP de cada classe = TN / (TN + FP), média das 3).
+- **ROC-AUC só quando o modelo tem `predict_proba`** (o MDC só devolve classes) → fica em branco nesses casos.
+- **Validação do avaliador:** com o modelo que diz sempre "Low" os valores obtidos são exatamente os calculados à mão: F1 = (0,75 + 0 + 0)/3 = 0,250; BACC = (1 + 0 + 0)/3 = 0,333; SS_High = 0; SP_macro = (0 + 1 + 1)/3 = 0,667; PR_macro = (0,6 + 0 + 0)/3 = 0,200; ROC-AUC = 0,5; 15 resultados; desvio padrão 0 (com estratificação todos os folds têm as mesmas proporções e o modelo responde sempre igual).
+
+### A2 — Baselines e MDC (`src/diabetes_risk/classifiers.py`, notebook 8.0)
+- **MDC implementado em NumPy** numa só classe `MinimumDistanceClassifier(metric="euclidean" | "mahalanobis")`, compatível com o `Pipeline`. g_k(x) = m_kᵀ A x − 0,5 · m_kᵀ A m_k, com A = I (euclidiano) ou A = C⁻¹ (Mahalanobis, C pooled = média simples das covariâncias das classes, como no T5). Motivo: o scikit-learn só tem o MDC euclidiano (`NearestCentroid`); o de Mahalanobis tem de ser escrito à mão.
+- **Verificação:** as previsões do MDC euclidiano são **iguais** às do `NearestCentroid` (`np.array_equal` = True).
+
+| Modelo | F1-macro | BACC | SS_High | SP_macro | PR_macro | ROC-AUC |
+|---|---|---|---|---|---|---|
+| Classe maioritária (baseline ingénuo) | 0,250 ± 0,000 | 0,333 ± 0,000 | 0,000 ± 0,000 | 0,667 ± 0,000 | 0,200 ± 0,000 | 0,500 ± 0,000 |
+| MDC euclidiano (baseline simples) | 0,696 ± 0,007 | 0,711 ± 0,008 | 0,749 ± 0,026 | 0,853 ± 0,003 | 0,699 ± 0,007 | — |
+| MDC Mahalanobis | **0,732 ± 0,008** | **0,747 ± 0,008** | 0,736 ± 0,020 | **0,878 ± 0,004** | **0,739 ± 0,009** | — |
+
+### Observações
+- **Os dois MDC ficam muito acima do baseline ingénuo** (F1 0,70–0,73 vs 0,25). Um classificador "fraco" já resolve boa parte do problema porque, como se viu na Parte 7, as classes estão ordenadas ao longo de um eixo quase único (LD1 = 98,7%): fronteiras lineares entre médias chegam para muito.
+- **Mahalanobis > euclidiano em F1-macro (+3,6 pp)**, uma diferença de ~4–5 desvios padrão → é uma melhoria real, não ruído. Esperado: o euclidiano trata todas as direções por igual e ignora as correlações (FBS/HbA1c r = 0,91, bmi/cintura r = 0,94) e as variâncias diferentes; o Mahalanobis corrige com C⁻¹.
+- **Na SS_High o euclidiano fica ligeiramente à frente (0,749 vs 0,736)**, mas a diferença (1,3 pp) está dentro do desvio padrão (0,02–0,026) → não é significativa.
+- **O MDC ignora os priors** (60/25/15): trata as três classes como igualmente prováveis, o que empurra decisões para as classes minoritárias. Ajuda a explicar a SS_High alta (~0,74) e a BACC acima do F1.
+- **C⁻¹ calculada sem problemas** nas 25 colunas: o `drop="first"` (D11) evitou a colinearidade do one-hot.
+- O MDC euclidiano passa a ser o **baseline a bater**: qualquer modelo mais complexo tem de ficar acima de F1 ≈ 0,70.
