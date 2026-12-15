@@ -35,9 +35,11 @@ Serve de base às secções de metodologia e de discussão do relatório.
 A EDA é feita só nos 12 000 do treino para o teste não influenciar nenhuma decisão.
 
 ### Qualidade dos dados
-- **Valores em falta** só em 3 categóricas: `alcohol_consumption` 25,1%, `smoking_status` 3,3%, `income_bracket` 3,0%. A percentagem é **igual nas três classes**, por isso faltar um valor não diz nada sobre o risco.
+- **Valores em falta** só em 3 categóricas: `alcohol_consumption` 25,1%, `smoking_status` 3,3%, `income_bracket` 3,0%. As numéricas não têm valores em falta. A percentagem é **igual nas três classes**, por isso faltar um valor não diz nada sobre o risco. (Se a falta fosse muito maior numa classe, o próprio facto de faltar seria informação e valia a pena mantê-lo como categoria.)
 - Remover as linhas com falta não é opção: perdia-se 25% do treino.
+- **Intervalos plausíveis:** idade 18–75 (o Kaggle diz até 95, mas não há ninguém acima de 75), IMC 15–40,8, sono 3–12 h, HbA1c 4,8–13,4%, FBS 72–400 mg/dL.
 - **2 linhas impossíveis:** sistólica ≤ diastólica (100/100 e 90/100). Cada valor sozinho é plausível, mas a sistólica é sempre maior que a diastólica, logo é erro nos dados.
+- **Termos:** FBS (glicemia em jejum) é o açúcar no sangue após 8 h sem comer (normal < 100 mg/dL; diabetes ≥ 126). HbA1c é a % de hemoglobina com açúcar ligado e reflete a glicemia média dos últimos 2–3 meses (normal < 5,7%; diabetes ≥ 6,5%).
 - **Dados sintéticos:** a FBS média (168,7 mg/dL) e a HbA1c média (6,9%) estão acima dos limiares de diabetes (126 mg/dL e 6,5%), até a mediana dos Low (150 mg/dL). Numa população real isto não acontece → limitação a referir.
 
 ### Features numéricas (boxplots por classe)
@@ -52,6 +54,7 @@ A EDA é feita só nos 12 000 do treino para o teste não influenciar nenhuma de
 - Nas outras features (sono, IMC, cintura) os outliers são valores plausíveis e estão espalhados pelas classes.
 
 ### Features categóricas (% dentro de cada classe)
+Cada valor é a percentagem de pacientes de uma classe que têm aquela categoria (cada coluna soma 100%), ou seja, uma estimativa de P(categoria | ω_i). Usam-se percentagens e não contagens porque há 4× mais Low do que High: em contagens os Low dominavam todas as linhas.
 | Poder discriminante | Features | Evidência (Low → High) |
 |---|---|---|
 | Discriminam | `family_history_diabetes` | "Yes": 28% → 46% |
@@ -70,7 +73,9 @@ A EDA é feita só nos 12 000 do treino para o teste não influenciar nenhuma de
 
 - Os dois primeiros pares são **redundantes** e fazem sentido clínico (ambos medem gordura corporal; ambos medem glicemia).
 - FBS e HbA1c são as melhores features **e** redundantes entre si: não é contradição, discriminam bem precisamente porque medem a mesma coisa.
-- Pearson só mede relações lineares.
+- r = 0,94 quer dizer que, sabendo o IMC, quase se prevê a cintura: uma das duas acrescenta pouca informação nova.
+- Sono–stress (−0,38): o sinal negativo quer dizer que mais stress vem com menos sono; é uma correlação fraca a moderada, não redundante.
+- Pearson só mede relações **lineares**: uma relação em U pode dar r ≈ 0.
 
 ### Dimensionalidade (T3)
 - Com one-hot de tudo ficariam ~45 colunas; N/D ≈ 270, confortável. Mesmo assim, features inúteis acrescentam ruído e custo (sobretudo kNN e métodos com covariâncias).
@@ -94,3 +99,17 @@ A EDA é feita só nos 12 000 do treino para o teste não influenciar nenhuma de
 | D9 | Pares redundantes (bmi/cintura, FBS/HbA1c) | **Decidir na Parte 6** (fica a de maior H de cada par) | A redundância trata-se na seleção, com números (T3). Alternativa: LDA/PCA (Parte 7). |
 | D10 | Features que não discriminam | **Esperar pelo Kruskal-Wallis (Parte 6)**, exceto a `city` | A EDA dá impressões; a seleção decide com números. |
 | D11 | Colunas do one-hot | **`OneHotEncoder(drop="first", handle_unknown="ignore")`** | No one-hot completo as colunas de cada feature somam 1 → colinearidade perfeita → C singular. Tirar uma coluna por feature não perde informação. |
+
+### Observações da implementação (`src/diabetes_risk/preprocess.py`, notebook 4.0)
+- **Treino após a D3:** 11 998 pacientes (2 linhas removidas). O teste continua com os 3 000 originais.
+- **D passa de 17 para 25 colunas:** 9 numéricas + 1 ordinal + 15 de one-hot (gender 2, diet_type 3, smoking_status 3, family_history_diabetes 1, alcohol_consumption 3, income_bracket 3; o "Unknown" conta como categoria). N/D ≈ 11 998 / 25 ≈ 480.
+- **Categoria de referência do `drop="first"`:** a primeira por ordem alfabética (Female, Non-Vegetarian, Current, No, Never, High). Uma linha toda a zeros nessas colunas quer dizer "é a categoria de referência".
+- **As colunas de one-hot ficam 0/1, sem standardização.** A média de cada uma é a proporção da categoria (ex.: `alcohol_consumption_Unknown` = 0,25, igual aos 25% em falta da EDA). No kNN as distâncias misturam features standardizadas (σ = 1) com binárias (σ ≤ 0,5) → ponto a discutir.
+- **`gender_Other` tem só ~1% de 1s** (~120 pacientes, poucos por classe). No Bayes gaussiano (QDA) cada C_i pode ficar mal condicionada; se houver problemas, usar `reg_param`.
+- **Prevenção de leakage:** `build_preprocessor()` só define as transformações. O `fit` (μ, σ, categorias) é feito só no treino, e em cada fold da validação cruzada, dentro do `Pipeline`. O teste é transformado com os parâmetros do treino e usa-se **uma única vez**, no modelo final.
+
+---
+
+## Parte 5 — Extração de features (T1)
+
+**Não se aplica.** Os dados já vêm como features: cada coluna é um atributo medido do paciente (T1). O encoding das categóricas é pré-processamento, não extração.

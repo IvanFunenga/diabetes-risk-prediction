@@ -10,3 +10,17 @@ SEED = 42
 TEST_SIZE = 0.2
 TARGET = "diabetes_risk"
 ID_COL = "patient_id"
+
+# Colunas por tipo (decisões D6–D8 em reports/DECISIONS.md)
+NUM_COLS = [
+    "age", "bmi", "hours_sleep_per_night", "stress_level",
+    "fasting_blood_sugar", "hba1c_level",
+    "blood_pressure_systolic", "blood_pressure_diastolic", "waist_circumference_cm",
+]
+ORD_COLS = ["physical_activity_level"]
+ORD_CATEGORIES = [["Active", "Moderate", "Sedentary"]]   # 0 < 1 < 2
+OHE_COLS = [
+    "gender", "diet_type", "smoking_status",
+    "family_history_diabetes", "alcohol_consumption", "income_bracket",
+]
+DROP_COLS = ["city"]   # D7
