@@ -8,6 +8,8 @@ TEST_IDS = SPLITS_DIR / "test_ids.csv"
 
 SEED = 42
 TEST_SIZE = 0.2
+N_SPLITS = 5     # folds da validação cruzada
+N_REPEATS = 3    # repetições do 5-fold (enunciado 3.5)
 TARGET = "diabetes_risk"
 ID_COL = "patient_id"
 

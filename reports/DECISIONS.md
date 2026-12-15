@@ -22,11 +22,11 @@ Serve de base às secções de metodologia e de discussão do relatório.
 | Decisão | Escolha | Justificação |
 |---|---|---|
 | Métrica principal | **F1-macro** | A accuracy engana: um modelo que diz sempre "Low" tem 60% de accuracy mas F1-macro de só 0,25 (F1_Low = 0,75; as outras dão 0). Sendo macro, cada classe conta o mesmo, incluindo a High que é a mais pequena. |
-| Métricas secundárias | **BACC** e **SS da classe High** | A SS_High mede quantos High o modelo apanha, ou seja, controla o pior erro (High → Low). |
+| Métricas secundárias | **BACC**, **SS da classe High**, e ainda **SP**, **PR** e **ROC-AUC** (one-vs-rest) | A SS_High mede quantos High o modelo apanha, ou seja, controla o pior erro (High → Low). SP, PR e ROC-AUC são pedidas no enunciado (3.5). A escolha do modelo continua a ser pelo F1-macro. |
 | Teste | **20% (3000), estratificado, seed 42**, IDs guardados em `data/splits/test_ids.csv` | Usado uma única vez, no fim. Se fosse usado para escolher hiperparâmetros deixava de ser independente e os resultados ficavam otimistas (three-set validation, T2). |
 | Validação | **5-fold estratificado** nos 80% de treino (12 000) | Cada amostra é validação uma vez; dá média ± desvio padrão (T2 pede variabilidade). |
 | Estratificação | **Sim**, no corte treino/teste e nos folds | Mantém as proporções 60/25/15 em cada subconjunto. Sem ela podia calhar um fold com poucos High e o F1 dessa classe ficava instável. Não equilibra as classes. |
-| Repetições | 1 execução dos 5 folds | Por causa do prazo. Fica como limitação (o ideal seriam 3 seeds). |
+| Repetições | **5-fold repetido 3 vezes** (`RepeatedStratifiedKFold`, seeds diferentes) → 15 resultados por modelo, reportados em média ± desvio padrão | O enunciado (3.5) pede para correr as experiências várias vezes e apresentar média/mediana e desvio padrão/IQR. O teste **não** se repete: é sempre o mesmo e usa-se uma vez. |
 
 ---
 
