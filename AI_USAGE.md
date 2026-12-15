@@ -10,3 +10,4 @@ Cada entrada indica a data, a ferramenta, para que foi usada e que ficheiros afe
 | 2026-12-14 | Claude (Claude Code) | Rever o meu resumo do T1 e as minhas respostas da Parte 1 (definição do problema) | — |
 | 2026-12-14 | Claude (Claude Code) | Pesquisa da página do dataset no Kaggle e estrutura do README da Parte 1 | `README.md` |
 | 2026-12-14 | Claude (Claude Code) | Acertar `requirements.txt` às versões instaladas, `.gitignore` e este ficheiro | `requirements.txt`, `.gitignore`, `AI_USAGE.md` |
+| 2026-12-15 | Claude (Claude Code) | Verificar os tipos das colunas e preencher a definição do problema no README | `README.md`, `AI_USAGE.md` |

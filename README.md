@@ -6,11 +6,11 @@ Projeto da disciplina de Aprendizagem Computacional (DEI-FCTUC, 2026-27).
 
 O objetivo é prever se alguém tem risco **baixo, médio ou alto** de ter diabetes.
 
-- **Quem usaria o modelo e para quê:** _(a preencher)_
+- **Quem usaria o modelo e para quê:** apoio ao rastreio, para identificar os pacientes com risco alto e encaminhá-los para acompanhamento.
 - **Instância (objeto):** um paciente; 15 000 no total.
-- **Espaço de interpretação:** Ω = _(a preencher)_, c = _(a preencher)_
-- **Tipo de tarefa:** _(a preencher: classificação ou regressão; supervisionada ou não)_
-- **Custos dos erros:** os erros não custam todos o mesmo. É melhor dizer que o risco é mais alto do que realmente é do que o contrário. _(a completar: qual é o pior erro)_
+- **Espaço de interpretação:** Ω = {Low, Moderate, High}, c = 3
+- **Tipo de tarefa:** classificação supervisionada multiclasse (o dataset tem rótulos).
+- **Custos dos erros:** os erros não custam todos o mesmo. É melhor dizer que o risco é mais alto do que realmente é do que o contrário. O pior erro é um paciente com risco real **High** ser previsto como **Low**.
 
 ## Dados
 
@@ -19,11 +19,12 @@ O objetivo é prever se alguém tem risco **baixo, médio ou alto** de ter diabe
 - **Dados sintéticos:** foram gerados artificialmente (contexto de cidades indianas) e podem não refletir dados reais.
 - **Tamanho:** 15 000 pacientes × 19 colunas, no ficheiro `diabetes_risk.csv`.
 - **Valores em falta:** segundo a autora, a coluna `alcohol_consumption` tem valores em falta intencionais.
-- **Colunas que não são features:** `patient_id` (identificador) _(e a preencher)_
-- **Features:** D = _(a preencher)_
-  - numéricas: _(a preencher)_
-  - categóricas nominais: _(a preencher)_
-  - categóricas ordinais: _(a preencher)_
+- **Colunas que não são features:** `patient_id` (identificador) e `diabetes_risk` (o alvo).
+- **Features:** D = 17
+  - numéricas (9): `age`, `bmi`, `hours_sleep_per_night`, `stress_level` (1–10), `fasting_blood_sugar`, `hba1c_level`, `blood_pressure_systolic`, `blood_pressure_diastolic`, `waist_circumference_cm`
+  - categóricas nominais (5): `gender`, `city` (18 cidades), `family_history_diabetes`, `diet_type`, `smoking_status`
+  - categóricas ordinais (3): `physical_activity_level`, `alcohol_consumption`, `income_bracket`
+  - por decidir na fase de encoding: `smoking_status` (nominal ou ordinal?) e `city` (18 valores com one-hot pesam no rácio N/D)
 
 Os dados não estão no repositório. Descarrega o CSV do Kaggle para `data/raw/diabetes_risk.csv` e não o edites.
 
