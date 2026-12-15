@@ -113,3 +113,41 @@ Cada valor é a percentagem de pacientes de uma classe que têm aquela categoria
 ## Parte 5 — Extração de features (T1)
 
 **Não se aplica.** Os dados já vêm como features: cada coluna é um atributo medido do paciente (T1). O encoding das categóricas é pré-processamento, não extração.
+
+---
+
+## Parte 6 — Seleção de features (T3)
+
+### Kruskal-Wallis (`scipy.stats.kruskal`, treino com 11 998 pacientes, notebook 6.0)
+
+Implementado com o `scipy` (o enunciado permite usar funções existentes, 3.5). Aplicado só às features com ordem: as 9 numéricas, a ordinal `physical_activity_level` (0/1/2) e a binária `family_history_diabetes` (0/1). As nominais com 3 ou mais categorias não entram, porque a ordem do código seria inventada.
+
+| # | Feature | H | Na EDA |
+|---|---|---|---|
+| 1 | fasting_blood_sugar | 6473 | forte ✅ |
+| 2 | hba1c_level | 6232 | forte ✅ |
+| 3 | age | 1083 | fraca (acima do esperado) |
+| 4 | bmi | 917 | fraca ✅ |
+| 5 | waist_circumference_cm | 776 | fraca ✅ |
+| 6 | blood_pressure_systolic | 570 | nenhuma ❌ surpresa |
+| 7 | blood_pressure_diastolic | 351 | fraca ✅ |
+| 8 | family_history_diabetes | 335 | discrimina (abaixo do esperado) |
+| 9 | physical_activity_level | 321 | discrimina (abaixo do esperado) |
+| 10 | stress_level | 116 | nenhuma (não é zero) |
+| 11 | hours_sleep_per_night | 19 | nenhuma ✅ |
+
+### Observações
+- **O KW confirma a EDA no essencial:** FBS e HbA1c dominam, o sono é a última.
+- **Surpresa — pressão sistólica:** na EDA parecia igual nas classes porque as medianas são 140/140/143, mas as médias são 137,3 / 142,1 / 144,1. O boxplot mostra sobretudo a mediana e escondeu o deslocamento; o KW usa os ranks de todos os pacientes e apanhou-o. A inspeção visual levanta hipóteses, o teste confirma ou corrige.
+- **Significância ≠ utilidade:** com N = 12 000 todos os p-values são quase nulos (até o sono tem p = 7·10⁻⁵ e o stress p ≈ 10⁻²⁶, com medianas iguais 6/6/6 e médias 5,8 vs 6,2). Por isso compara-se o **H** (ranking), não o p.
+- **Salto no ranking:** FBS e HbA1c têm H ≈ 6000+, a seguinte (age) ≈ 1000, seis vezes menos. Como FBS e HbA1c são redundantes (r = 0,91), é **um único sinal forte (glicemia)**. Hipótese a testar na Parte 8: um classificador simples com só a FBS já deve ter bom desempenho.
+- **Cuidado ao comparar H:** features binárias ou com poucos níveis (family_history, physical_activity) têm muitos empates nos ranks, o que limita o H. Não é diretamente comparável com o H de uma contínua. Na EDA estas duas tinham diferenças claras (28% → 46%). A confirmar com a ROC-AUC.
+
+### Implicações para as decisões (indicativas)
+| Decisão | O que o KW sugere |
+|---|---|
+| D9 (redundância) | Manter **FBS** (6473 > 6232) e **bmi** (917 > 776); retirar HbA1c e cintura. |
+| D10 (features inúteis) | Só **hours_sleep_per_night** tem H claramente desprezável. O stress é fraco mas não é zero. A sistólica **fica**, ao contrário do que a EDA sugeria. |
+| Nominais | Não avaliadas pelo KW → ROC-AUC (one-vs-rest). |
+
+> **Leakage [R-AVAL-1]:** este ranking foi calculado no treino todo e serve para **analisar e reportar**. A seleção usada nos modelos é feita **dentro do Pipeline**, ajustada em cada fold, com o número de features k como hiperparâmetro escolhido na validação (Parte 8).
