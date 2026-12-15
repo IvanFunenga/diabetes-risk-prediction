@@ -1,4 +1,5 @@
 /data/raw
+*.egg-info/
 CLAUDE.md
 .vscode/
 .ipynb_checkpoints/
