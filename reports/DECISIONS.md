@@ -472,3 +472,77 @@ Percentagem de pacientes com FBS ≥ 126 mg/dL (critério de diabetes da ADA): *
 - **Os limiares da ADA não servem neste dataset:** 78,6% dos pacientes Low têm FBS ≥ 126 mg/dL (critério clínico de diabetes). O "risco" deste dataset sintético não segue a definição clínica → limitação dos dados a referir no relatório (R-DADOS-6).
 - **Pista (não conclusão): SS_High.** Nos modelos sem limiares próprios (MDC, QDA) as features clínicas sobem a SS_High 3–4 pp sem perder F1 (MDC de Mahalanobis 0,736 → 0,779, a melhor SS_High do projeto). Explicação provável: FBS × HbA1c e a contagem de fatores de risco esticam a cauda dos High. É uma comparação entre 6 (~2 dp) → fica como pista (R-AVAL-9).
 - **Conclusão:** o teto de F1-macro ≈ 0,745 **está nos dados** (10 classificadores no mesmo valor, curvas planas com treino ≈ validação, 13% de pacientes errados por todos, erros entre classes vizinhas, Moderate sobreposta). Afinar, mudar de classificador ou criar features não o altera. O que ainda se pode mudar é **o tipo de erro** (SS_High: features clínicas, `class_weight="balanced"` (B1) ou custos de Bayes (B2)). Para o modelo final, o F1 já não desempata: contam a simplicidade e o tipo de erro.
+
+### A8 — Escolha do modelo final (decidido)
+
+**Opções não testadas (decidido):** decomposição ordinal (dois classificadores binários, "≥ Moderate?" e "High?"), ajuste dos limiares de decisão ao F1-macro e custos de Bayes (B2). Motivo: o A7 mostrou que o limite é o **erro de Bayes** (sobreposição das classes), que nenhum classificador ou decomposição pode ultrapassar. A única folga está em ajustar a decisão à métrica: a regra de Bayes (maior P(ω_i|x)) maximiza a accuracy, não o F1-macro, por isso mudar os limiares ou os pesos das classes poderia dar ~+0,005 a +0,01 — cerca de 1 dp, o que com tantas comparações conta como empate (R-AVAL-9). A parte útil do `class_weight="balanced"` (B1) já está nos resultados: o LDA com priors iguais (A3) e o MDC de Mahalanobis, que ignora os priors por construção. Fica como trabalho futuro no relatório.
+
+**Modelo final: SVM linear, C = 0,1, todas as features** (Pipeline = pré-processamento D1–D11 → SVC(kernel="linear", C=0,1)).
+
+Justificação:
+1. **Empate no F1-macro** (métrica principal, Parte 1): seis modelos entre 0,742 e 0,746, dentro de 1 dp, limite imposto pelos dados (A7).
+2. **Desempate pela SS_High** (métrica secundária, o erro clinicamente mais grave: falhar um paciente High), seguindo a hierarquia de métricas definida à partida. Entre os empatados, o SVM linear tem a maior SS_High: 0,704 ± 0,023, contra 0,686 (kNN + LDA(2)), 0,682 (RF + LDA(2)), 0,674 (árvore + LDA(2)) e 0,652 ± 0,024 (QDA + LDA(2)) — +5 pp face ao QDA, ~2 dp.
+3. **Coerente com a estrutura do problema:** a fronteira é linear (A4) e o resultado é estável (o C quase não muda o F1 entre 0,01 e 10).
+4. **Interpretável:** usa as features originais, sem projeção; os pesos w (T8: w = Σ α_i y_i x_i) dizem quanto cada variável empurra para cada classe. O `SVC` usa OAO (T2) → 3 vetores de pesos, um por par de classes.
+5. O tempo de treino (~7 s por fold, contra 0,16 s do QDA) não pesa: o modelo treina-se uma vez e prevê de forma instantânea.
+
+**Alternativa a referir no relatório:** se a prioridade fosse a sensibilidade da classe High, o **MDC de Mahalanobis** daria SS_High 0,736 (+3 pp) e a melhor BACC (0,747), à custa de −0,013 no F1-macro (~1,5 dp). Não foi escolhido porque isso seria mudar a métrica principal depois de ver os resultados (R-PROB-2).
+
+**Protocolo do teste (decidido antes de o correr):**
+- O Pipeline final é treinado nos 11 998 pacientes do treino, com `probability=True` (só para o ROC-AUC; não muda as previsões, que continuam a usar a função de decisão) e `random_state = 42` (o Platt scaling usa uma CV interna).
+- O teste (3000 pacientes) é usado **uma única vez**, tal como está (a remoção D3 só se aplica ao treino).
+- São avaliados no teste o modelo final e os baselines (classe maioritária e MDC euclidiano, R-AVAL-7). As alternativas não entram, para não haver a tentação de trocar de modelo depois de ver os resultados.
+- Reporta-se: as 6 métricas com IC 95% por bootstrap (1000 reamostragens do teste, R-AVAL-8), a comparação com a estimativa da CV (R-AVAL-5), a matriz de confusão e o F1 por classe, a inspeção manual de erros (enunciado, 3.5) e os pesos w do SVM.
+
+### A9 — Resultados no conjunto de teste (notebook 9.0, teste usado uma única vez)
+
+Antes da execução única, o código foi ensaiado com uma parte do **treino** a fazer de teste (os números desse ensaio não são resultados e não foram registados). Depois desta secção, o modelo e os resultados ficam fixos.
+
+**Teste (3000 pacientes: 1800 Low, 750 Moderate, 450 High); valor [IC 95% bootstrap, 1000 reamostragens]:**
+
+| Modelo | F1-macro | BACC | SS_High | SP_macro | PR_macro | ROC-AUC |
+|---|---|---|---|---|---|---|
+| Classe maioritária (baseline) | 0,250 [0,245; 0,254] | 0,333 [0,333; 0,333] | 0,000 [0,000; 0,000] | 0,667 [0,667; 0,667] | 0,200 [0,194; 0,206] | 0,500 |
+| MDC euclidiano (baseline) | 0,692 [0,675; 0,711] | 0,704 [0,685; 0,724] | **0,733 [0,691; 0,779]** | 0,851 [0,842; 0,860] | 0,697 [0,679; 0,715] | — |
+| **SVM linear (final)** | **0,745 [0,727; 0,765]** | **0,731 [0,713; 0,751]** | 0,711 [0,669; 0,755] | **0,877 [0,868; 0,886]** | **0,763 [0,744; 0,783]** | **0,916 [0,909; 0,924]** |
+
+**Teste vs validação cruzada (SVM linear):**
+
+| Métrica | CV 5×3 (média ± dp) | Teste | Teste − CV (em dp) |
+|---|---|---|---|
+| F1-macro | 0,745 ± 0,009 | 0,745 | +0,0 |
+| BACC | 0,731 ± 0,011 | 0,731 | −0,0 |
+| SS_High | 0,704 ± 0,023 | 0,711 | +0,3 |
+| SP_macro | 0,876 ± 0,005 | 0,877 | +0,1 |
+| PR_macro | 0,763 ± 0,008 | 0,763 | −0,0 |
+
+**F1 por classe no teste:** Low 0,885 · Moderate 0,585 · High 0,765. Matriz de confusão em `reports/figures/9.0-matriz-confusao-teste.png`.
+
+**High não detetados:** 130 de 450 (28,9%) — 126 previstos como Moderate, 4 como Low (0,9%).
+
+| Mediana | High detetados | High não detetados | Moderate (todos) |
+|---|---|---|---|
+| Idade | 51,0 | 48,0 | 48,0 |
+| IMC | 25,2 | 24,2 | 23,9 |
+| FBS (mg/dL) | 231,0 | 195,0 | 181,0 |
+| HbA1c (%) | 8,3 | 7,4 | 7,2 |
+| Sistólica (mmHg) | 145,5 | 140,0 | 140,0 |
+
+**Pesos w do SVM linear** (features standardizadas; 3 vetores OAO; peso positivo → primeira classe do par), as 5 maiores em |w| médio:
+
+| Feature | High vs Low | High vs Moderate | Low vs Moderate | \|w\| médio |
+|---|---|---|---|---|
+| FBS | 1,805 | 1,304 | −1,275 | 1,462 |
+| HbA1c | 1,501 | 1,025 | −1,111 | 1,213 |
+| Idade | 0,621 | 0,454 | −0,506 | 0,527 |
+| Histórico familiar (Yes) | 0,396 | 0,267 | −0,445 | 0,369 |
+| IMC | 0,410 | 0,199 | −0,310 | 0,306 |
+
+### Observações (A9)
+- **O teste confirma a CV ponto por ponto:** todas as métricas a ≤ 0,3 dp da estimativa da validação cruzada (F1-macro 0,745 nos dois). O otimismo da afinação (R-AVAL-5) é desprezável — coerente com o SVM linear quase não depender do C (A4). **A estimativa da CV era fiável.**
+- **O modelo bate claramente o baseline simples:** +0,053 de F1-macro sobre o MDC euclidiano, com intervalos sem sobreposição (0,711 < 0,727) → melhoria real. Face à classe maioritária, o F1 é 3×.
+- **Ressalva: na SS_High o MDC euclidiano fica à frente (0,733 vs 0,711)**, mas os intervalos sobrepõem-se muito → diferença não significativa. O baseline sem priors deteta tantos High como o modelo final, ou mais: o mesmo efeito dos priors do A3.
+- **Os erros são os previstos pelo A7:** a Moderate é o gargalo (F1 0,585); 97% dos High não detetados vão para Moderate (classe vizinha), só 4 para Low. Os High não detetados parecem Moderate (FBS mediana 195 vs 181 da Moderate e 231 dos High detetados; HbA1c 7,4 vs 7,2 e 8,3) → zona de sobreposição.
+- **Inspeção manual dos 4 High previstos como Low:** FBS 162–188 mg/dL e HbA1c 6,5–7,5 %, valores típicos de Low/Moderate; dois têm perfil de baixo risco em tudo (ex.: paciente 4798 — 31 anos, IMC 16,7, ativo, sem histórico familiar). Pelas features, nenhum critério os poria em High → indica **ruído no rótulo** do gerador sintético, não um defeito do modelo.
+- **Os pesos w batem certo com o Kruskal-Wallis (Parte 6):** FBS e HbA1c dominam, seguidas de idade, histórico familiar e IMC; o estilo de vida (sono, stress, atividade, tabaco, álcool, dieta) tem pesos ≈ 0. Os sinais têm sentido clínico (FBS empurra para High vs Low, High vs Moderate e Moderate vs Low).
+- 🟡 **`gender_Other` tem |w| médio 0,25**, inesperado para uma feature nominal: é um grupo muito pequeno (116 pacientes no treino) → peso instável, artefacto que não deve ser interpretado.
