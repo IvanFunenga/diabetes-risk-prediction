@@ -24,8 +24,11 @@ def get_X_y(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     return X, y
 
 
-def build_preprocessor() -> ColumnTransformer:
-    """Transformações que aprendem com os dados: só se ajustam ao treino (dentro do Pipeline)."""
+def build_preprocessor(extra_num_cols: tuple[str, ...] = ()) -> ColumnTransformer:
+    """Transformações que aprendem com os dados: só se ajustam ao treino (dentro do Pipeline).
+
+    extra_num_cols: colunas numéricas criadas antes (ex.: features clínicas), também standardizadas.
+    """
     numeric = StandardScaler()                                        # D5
     ordinal = Pipeline([
         ("encode", OrdinalEncoder(categories=config.ORD_CATEGORIES)),  # D8
@@ -36,7 +39,7 @@ def build_preprocessor() -> ColumnTransformer:
         ("encode", OneHotEncoder(drop="first", handle_unknown="ignore")),         # D6, D8, D11
     ])
     return ColumnTransformer([
-        ("num", numeric, config.NUM_COLS),
+        ("num", numeric, config.NUM_COLS + list(extra_num_cols)),
         ("ord", ordinal, config.ORD_COLS),
         ("ohe", one_hot, config.OHE_COLS),
     ])

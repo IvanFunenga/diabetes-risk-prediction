@@ -418,3 +418,57 @@ Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ Hb
 - **Só a glicemia (KW, k = 2: FBS e HbA1c) já dá 0,70–0,72 em todos os modelos;** k = 5 acrescenta ~0,03 e a partir daí quase nada. A glicemia faz a maior parte do trabalho.
 - **O MDC de Mahalanobis continua com a melhor SS_High (0,732) e a melhor BACC (0,748).** Os modelos com LDA(2) ficam com SS_High 0,65–0,69 (o LDA(2) e o QDA usam os priors).
 - **Ótimos na borda da grelha** (árvore com LDA(2): depth 2, o mínimo; kNN com LDA(2): k = 81, o máximo; RF com LDA(2): depth 5, o mínimo). **Não se alargaram as grelhas:** estes modelos já estão no teto e qualquer ganho ficaria dentro do ruído (R-AVAL-9).
+
+### A7 — Os dados limitam o desempenho? Diagnósticos do teto e features clínicas (notebook 8.3)
+
+**Motivação:** depois das fases 1–3, afinar, mudar de classificador e reduzir a dimensionalidade dão ganhos dentro do ruído. Antes de escolher o modelo final, testou-se se o teto de F1-macro ≈ 0,745 está nos dados. Tudo no treino (CV); o teste não é usado. Os 6 modelos analisados são os melhores da fase 3: RF + LDA(2), QDA + LDA(2), árvore + LDA(2), SVM linear, kNN + LDA(2) e MDC de Mahalanobis.
+
+**1. Curvas de aprendizagem** (`learning_curve`, CV 5×3, 10–100% do treino; `reports/figures/8.3-curvas-aprendizagem.png`):
+
+| Modelo | Validação (10% ≈ 960 pacientes) | Validação (100%) | Treino (100%) | Gap treino − validação |
+|---|---|---|---|---|
+| RF + LDA(2) | 0,720 | 0,746 | 0,756 | 0,009 |
+| QDA + LDA(2) | 0,728 | 0,745 | 0,748 | 0,003 |
+| Árvore + LDA(2) | 0,734 | 0,745 | 0,751 | 0,006 |
+| SVM linear | 0,729 | 0,745 | 0,748 | 0,003 |
+| kNN + LDA(2) | 0,712 | 0,742 | 0,749 | 0,007 |
+| MDC Mahalanobis | 0,706 | 0,732 | 0,735 | 0,004 |
+
+**2. Erros por classe e concordância dos erros** (previsões out-of-fold, 5-fold estratificado; `reports/figures/8.3-matriz-confusao.png`):
+
+| Modelo | F1 Low | F1 Moderate | F1 High |
+|---|---|---|---|
+| RF + LDA(2) | 0,881 | 0,606 | 0,756 |
+| QDA + LDA(2) | 0,881 | 0,612 | 0,743 |
+| Árvore + LDA(2) | 0,880 | 0,604 | 0,753 |
+| SVM linear | 0,883 | 0,591 | 0,761 |
+| kNN + LDA(2) | 0,881 | 0,594 | 0,757 |
+| MDC Mahalanobis | 0,832 | 0,605 | 0,758 |
+
+- Erro médio de um modelo: 21,5%. **13,3% dos pacientes são errados pelos 6 modelos**; 67,4% são acertados por todos.
+- Concordância das previsões: 95–98% entre os 5 modelos com LDA(2) ou o SVM; ~84% entre estes e o MDC de Mahalanobis.
+- Dos 1600 pacientes que todos erram, só 27 (1,7%) são erros High ↔ Low; os restantes são entre classes vizinhas (Low ↔ Moderate, Moderate ↔ High).
+- Mediana da FBS: Low que todos erram 184 mg/dL (≈ mediana da Moderate, 183) vs Low que nenhum erra 143; High que todos erram 191 vs High que nenhum erra 237.
+
+**3. Features clínicas de nível mais alto** (`add_clinical_features` em `features.py`; registo `FEATURE_SETS` em `models.py`): categorias da FBS e da HbA1c pelos limiares da ADA (FBS 100/126 mg/dL, HbA1c 5,7/6,5 %), contagem de fatores de risco (FBS ≥ 126, HbA1c ≥ 6,5, IMC ≥ 30, hipertensão ≥ 140/90, histórico familiar, sedentarismo), idade × IMC e FBS × HbA1c. São transformações sem estado (não aprendem com os dados → sem leakage). Combinações lineares como a pressão de pulso ficaram de fora: não trazem informação nova a modelos lineares e tornavam C singular (C⁻¹ no MDC). Uma só mudança (R-TREINO-2): base vs base + clínicas, com a mesma variante e a mesma grelha.
+
+| Modelo | Variante | F1 base | F1 + clínicas | Diferença | SS_High base | SS_High + clínicas |
+|---|---|---|---|---|---|---|
+| MDC Mahalanobis | Todas | 0,732 ± 0,007 | 0,728 ± 0,005 | −0,004 | 0,736 | **0,779** |
+| MDC Mahalanobis | LDA(2) | 0,731 ± 0,006 | 0,739 ± 0,007 | +0,008 | 0,731 | 0,764 |
+| QDA | Todas | 0,738 ± 0,008 | 0,734 ± 0,010 | −0,003 | 0,629 | 0,662 |
+| QDA | LDA(2) | 0,745 ± 0,008 | 0,743 ± 0,009 | −0,002 | 0,652 | 0,670 |
+| Random Forest | Todas | 0,740 ± 0,009 | 0,742 ± 0,008 | +0,002 | 0,696 | 0,695 |
+| Random Forest | LDA(2) | 0,746 ± 0,009 | 0,744 ± 0,010 | −0,002 | 0,682 | 0,691 |
+
+Percentagem de pacientes com FBS ≥ 126 mg/dL (critério de diabetes da ADA): **Low 78,6%**, Moderate 100%, High 100%. HbA1c ≥ 6,5 %: Low 50,2%, Moderate 95,2%, High 99,9%.
+
+### Observações (A7)
+- **Bias, não variância → mais dados não ajudariam.** Com só 10% do treino os modelos já chegam a ~0,71–0,73; os outros 90% acrescentam ~0,02 e as curvas de validação estão quase planas no fim. O F1 de treino também não passa de ~0,75 e o gap treino − validação é de 0,003–0,009. Não é falta de flexibilidade (o RF e o kNN são flexíveis e ficam no mesmo valor): as classes **sobrepõem-se no espaço das features**.
+- **Os modelos erram nos mesmos pacientes:** 13,3% dos pacientes são errados por todos, ou seja, ~62% dos erros de cada modelo são pacientes que nenhum acerta. Esses pacientes têm features típicas da classe vizinha (ex.: os Low que todos erram têm a FBS da Moderate) → zona de sobreposição ou ruído no rótulo. Nenhum classificador os pode acertar com estas features: é o **erro de Bayes** visto paciente a paciente.
+- **Os erros são quase só entre classes vizinhas** (High ↔ Low = 1,7% dos erros comuns): as classes estão ordenadas ao longo do eixo da glicemia (coerente com a LD1 = 98,7%, Parte 7).
+- **O gargalo é a Moderate** (F1 ≈ 0,60 vs Low ≈ 0,88 e High ≈ 0,75): fica no meio e sobrepõe-se às duas vizinhas. No QDA + LDA(2), 28% dos Moderate vão para Low e 33,5% dos High vão para Moderate. O MDC de Mahalanobis troca acertos na Low (75% vs 88%) por acertos na Moderate e na High — efeito dos priors (A3).
+- **Features clínicas: sem ganho no F1** (todas as diferenças dentro de 1 dp). O RF não ganha nada porque já encontrava limiares e interações sozinho.
+- **Os limiares da ADA não servem neste dataset:** 78,6% dos pacientes Low têm FBS ≥ 126 mg/dL (critério clínico de diabetes). O "risco" deste dataset sintético não segue a definição clínica → limitação dos dados a referir no relatório (R-DADOS-6).
+- **Pista (não conclusão): SS_High.** Nos modelos sem limiares próprios (MDC, QDA) as features clínicas sobem a SS_High 3–4 pp sem perder F1 (MDC de Mahalanobis 0,736 → 0,779, a melhor SS_High do projeto). Explicação provável: FBS × HbA1c e a contagem de fatores de risco esticam a cauda dos High. É uma comparação entre 6 (~2 dp) → fica como pista (R-AVAL-9).
+- **Conclusão:** o teto de F1-macro ≈ 0,745 **está nos dados** (10 classificadores no mesmo valor, curvas planas com treino ≈ validação, 13% de pacientes errados por todos, erros entre classes vizinhas, Moderate sobreposta). Afinar, mudar de classificador ou criar features não o altera. O que ainda se pode mudar é **o tipo de erro** (SS_High: features clínicas, `class_weight="balanced"` (B1) ou custos de Bayes (B2)). Para o modelo final, o F1 já não desempata: contam a simplicidade e o tipo de erro.

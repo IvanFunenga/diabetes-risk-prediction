@@ -10,12 +10,13 @@ from sklearn.discriminant_analysis import (LinearDiscriminantAnalysis,
 from sklearn.ensemble import AdaBoostClassifier, RandomForestClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import FunctionTransformer
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
 from diabetes_risk import config
 from diabetes_risk.classifiers import MinimumDistanceClassifier
-from diabetes_risk.features import kw_scores
+from diabetes_risk.features import CLINICAL_COLS, add_clinical_features, kw_scores
 from diabetes_risk.preprocess import build_preprocessor
 
 # nome → (estimador com os parâmetros por omissão, grelha para a afinação)
@@ -50,12 +51,22 @@ REDUCERS = {
 }
 
 
-def make_pipeline(name: str, reducer: str = "Todas") -> Pipeline:
-    """Pipeline = pré-processamento (D1–D11) + seleção/redução + classificador, sempre uma cópia nova.
+# Conjuntos de features de entrada: nome → (função sem estado ou None, colunas numéricas novas)
+FEATURE_SETS = {
+    "base": (None, ()),
+    "clínicas": (add_clinical_features, tuple(CLINICAL_COLS)),
+}
 
-    A seleção/redução está dentro do Pipeline → é ajustada só ao treino de cada fold (R-AVAL-1).
+
+def make_pipeline(name: str, reducer: str = "Todas", feature_set: str = "base") -> Pipeline:
+    """Pipeline = [features clínicas] + pré-processamento (D1–D11) + seleção/redução + classificador.
+
+    Sempre uma cópia nova. A seleção/redução está dentro do Pipeline → é ajustada só ao treino de
+    cada fold (R-AVAL-1).
     """
     red = REDUCERS[reducer][0]
-    return Pipeline([("pre", build_preprocessor()),
+    fe_fn, fe_cols = FEATURE_SETS[feature_set]
+    steps = [("fe", FunctionTransformer(fe_fn))] if fe_fn else []
+    return Pipeline(steps + [("pre", build_preprocessor(fe_cols)),
                      ("red", red if red == "passthrough" else clone(red)),
                      ("clf", clone(MODELS[name][0]))])
