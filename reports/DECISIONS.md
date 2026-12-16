@@ -324,3 +324,55 @@ Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ Hb
 - Com priors iguais, a SS_High do LDA sobe de 0,624 para 0,721 e o LDA passa a comportar-se como o MDC de Mahalanobis: **concordam em 95,5% das previsões**. Não chega a 100% porque o scikit-learn calcula a covariância pooled **ponderada pelo tamanho das classes**, e o nosso MDC usa a **média simples** das três (como no slide).
 - É a confirmação numérica do T6: **Bayes com covariâncias iguais e priors iguais = MDC de Mahalanobis**, e "prevalências diferentes deslocam o limiar" para a classe mais frequente. Os priors sacrificam a SS_High, que controla o pior erro → argumento para testar `class_weight="balanced"` (B1).
 - **Conclusão para o relatório:** um classificador simples empatar com os complexos é uma conclusão, não um defeito. Navalha de Occam (T10): com o mesmo desempenho prefere-se o mais simples. No Free Lunch: neste problema a estrutura é linear e um modelo linear chega.
+
+### A4 — Fase 2: afinação de todos os classificadores (`src/diabetes_risk/models.py`, notebook 8.1)
+
+**Método:** `GridSearchCV(refit=False)` com a mesma CV 5×3 (15 resultados por combinação), o pré-processamento dentro do `Pipeline` e as 6 métricas de sempre. O teste não é usado. Critério de escolha: maior F1-macro médio. A evolução do F1-macro (média ± dp) com cada hiperparâmetro está em `reports/figures/8.1-afinacao.png` (enunciado, 3.5).
+
+**Grelhas** (as do QDA, do SVM RBF e do AdaBoost foram **alargadas** depois de uma primeira corrida em que o ótimo ficou na borda: reg_param 0,1, γ 0,01 e 200 estimadores):
+
+| Modelo | Grelha |
+|---|---|
+| QDA | reg_param ∈ {0; 0,01; 0,1; 0,2; 0,5; 0,8; 1,0} |
+| kNN | k ∈ {1, 5, 11, 21, 41, 81} |
+| SVM linear | C ∈ {0,01; 0,1; 1; 10} |
+| SVM RBF | C ∈ {0,1; 1; 10} × γ ∈ {0,001; 0,01; 0,1; 1} |
+| Árvore de decisão | max_depth ∈ {2, 3, 5, 8, 12, sem limite} |
+| Random Forest | n_estimators ∈ {100, 300} × max_depth ∈ {5, 10, sem limite} |
+| AdaBoost | n_estimators ∈ {50, 200, 500} × learning_rate ∈ {0,1; 1,0} |
+
+**Melhor combinação de cada modelo:**
+
+| Modelo | Melhores parâmetros | F1-macro | BACC | SS_High | SP_macro | PR_macro | ROC-AUC | Treino por fold |
+|---|---|---|---|---|---|---|---|---|
+| **SVM linear** | C = 0,1 | **0,745 ± 0,009** | 0,731 ± 0,011 | 0,704 ± 0,023 | 0,876 ± 0,005 | 0,763 ± 0,008 | — | ~7 s |
+| SVM RBF | C = 10, γ = 0,001 | 0,743 ± 0,009 | 0,727 ± 0,011 | 0,692 ± 0,025 | 0,875 ± 0,005 | 0,764 ± 0,008 | — | ~7–12 s |
+| Random Forest | 100 árvores, max_depth = 10 | 0,740 ± 0,009 | 0,724 ± 0,010 | 0,696 ± 0,028 | 0,873 ± 0,004 | 0,760 ± 0,009 | **0,914 ± 0,005** | ~2,5 s |
+| Bayes gaussiano (QDA) | reg_param = 0,2 | 0,738 ± 0,008 | 0,717 ± 0,009 | 0,629 ± 0,022 | 0,874 ± 0,004 | **0,774 ± 0,007** | **0,914 ± 0,004** | 0,1 s |
+| MDC Mahalanobis | — | 0,732 ± 0,008 | **0,747 ± 0,008** | **0,736 ± 0,020** | **0,878 ± 0,004** | 0,739 ± 0,009 | — | 0,07 s |
+| AdaBoost | 500, learning_rate = 1,0 | 0,727 ± 0,010 | 0,719 ± 0,011 | 0,730 ± 0,028 | 0,869 ± 0,005 | 0,736 ± 0,010 | 0,740 ± 0,009 | ~15 s |
+| Fisher LDA | — | 0,725 ± 0,007 | 0,703 ± 0,009 | 0,624 ± 0,024 | 0,869 ± 0,005 | 0,758 ± 0,006 | 0,913 ± 0,004 | 0,1 s |
+| Árvore de decisão | max_depth = 5 | 0,723 ± 0,010 | 0,713 ± 0,015 | 0,658 ± 0,044 | 0,870 ± 0,007 | 0,742 ± 0,011 | 0,900 ± 0,006 | 0,15 s |
+| MDC euclidiano | — | 0,696 ± 0,007 | 0,711 ± 0,008 | 0,749 ± 0,026 | 0,853 ± 0,003 | 0,699 ± 0,007 | — | 0,06 s |
+| kNN | k = 41 | 0,690 ± 0,008 | 0,659 ± 0,008 | 0,585 ± 0,018 | 0,844 ± 0,005 | 0,748 ± 0,006 | 0,901 ± 0,004 | 0,08 s |
+
+### Observações da fase 2
+- **O teto de ~0,74 mantém-se e o topo está empatado:** SVM linear (0,745), SVM RBF (0,743), RF (0,740) e QDA (0,738) ficam dentro de 1 dp (≈ 0,009); o MDC de Mahalanobis (0,732) a ~1,5 dp. Alargar as grelhas não mudou a ordem. Reforça a hipótese de que o limite está nos dados (sobreposição das classes, sobretudo a Moderate) e não nos modelos.
+- **Quem mais ganhou com a afinação foram os modelos mal configurados por omissão:** árvore +0,072 (0,651 → 0,723), QDA +0,042 (0,696 → 0,738), kNN +0,035 (0,655 → 0,690). Os do topo quase não mudaram (SVM linear +0,001, RF +0,003). Nenhum modelo fraco ultrapassou os do topo, mas confirma-se que não se pode confiar nos parâmetros por omissão (T1).
+- **Árvore — curva clássica de bias-variância (T9):** sub-ajusta com profundidade 2–3 (0,700), máximo em 5 (0,723), sobreajusta a partir daí (12 → 0,678; sem limite → 0,651).
+- **kNN — o mesmo efeito com k (T7):** k = 1 sobreajusta (0,621); o F1 sobe e estabiliza em k = 41–81 (0,690). Continua o pior classificador. Hipótese: maldição da dimensionalidade (T3) — a distância usa as 25 colunas, incluindo as que o KW mostrou serem inúteis (sono, nominais), que diluem a distância. É o candidato que mais pode ganhar com seleção/redução (fase 3).
+- **QDA — o reg_param liga o Bayes quadrático ao MDC euclidiano:** o scikit-learn usa (1 − r)·C_i + r·I. Com r = 0 é o QDA puro (uma C_i por classe, 0,696, sobreajusta); com r = 1, C_i = I e g_i(x) = −½‖x − m_i‖² + ln P(ω_i), ou seja, o **MDC euclidiano com priors** (0,699, perto dos 0,696 do MDC euclidiano). O máximo está no meio (r = 0,2 → 0,738): curva em sino, bias-variância.
+- **SVM RBF — os dois extremos de γ (T8):** com γ = 1 cada vetor de suporte só influencia uma zona minúscula → sobreajusta e colapsa para F1 ≈ 0,25–0,31 (nível da classe maioritária). Com C = 0,1 e γ = 0,001 o kernel é demasiado suave e a regularização demasiado forte → sub-ajusta (0,458). Há uma diagonal de modelos equivalentes (C = 10, γ = 0,001 ≈ C = 1, γ = 0,01 → 0,743).
+- **A fronteira é linear:** o C do SVM linear quase não muda o F1 (0,743–0,745 entre C = 0,01 e 10), e o melhor RBF tem γ pequeno (kernel largo, quase linear) e dá o mesmo que o SVM linear. Coerente com a LD1 explicar 98,7% da separação (Parte 7).
+- **Random Forest:** 300 árvores dão o mesmo que 100 (com 3× o tempo); max_depth = 10 chega.
+- **AdaBoost — F1 e ROC-AUC em sentidos opostos:** com mais estimadores o F1 sobe devagar (0,715 → 0,727) mas a ROC-AUC desce (0,808 com 200 → 0,740 com 500), muito abaixo dos outros (~0,91). As "probabilidades" do AdaBoost servem mal para ordenar os pacientes: a ROC-AUC avalia o score, o F1 avalia a decisão. Não se alargou mais: o ganho é pequeno, fica abaixo do topo e o custo cresce.
+- **O MDC de Mahalanobis continua com a melhor BACC (0,747) e a melhor SS_High (0,736).** Os modelos escolhidos pelo F1-macro ficam com SS_High ≤ 0,704 (QDA e LDA ~0,63, por causa dos priors). Num problema clínico falhar um High é o pior erro → pesa na escolha do modelo final.
+- **Custo:** para um F1 estatisticamente igual, o QDA treina em 0,1 s por fold e o SVM linear em ~7 s (70×). Navalha de Occam (T10).
+- **Nota para a figura do relatório:** no gráfico do SVM linear as barras de erro parecem enormes só porque o eixo y vai de 0,735 a 0,753; convém dizê-lo na legenda ou usar a mesma escala nos gráficos.
+
+### A5 — Âmbito da fase 3: seleção e redução (decidido)
+- **Classificadores incluídos:** todos os rápidos — MDC euclidiano, MDC Mahalanobis, Fisher LDA, QDA, kNN, árvore e Random Forest — e, dos SVM, só o linear. O SVM RBF e o AdaBoost ficam de fora por serem lentos (o RBF é na prática um SVM linear mais lento; o AdaBoost fica abaixo do topo).
+- **Variantes de features para cada classificador:** todas as features, KW top-k, PCA(4), PCA(12) e LDA(2), sempre dentro do `Pipeline` e na mesma CV 5×3 (a seleção e a redução são ajustadas em cada fold, R-AVAL-1).
+- **Cada combinação volta a passar pela sua grelha pequena:** os hiperparâmetros da fase 2 deixam de servir quando as features mudam (por exemplo, o melhor k do kNN com 2 dimensões não deve ser 41).
+- **Pergunta a responder:** um modelo fraco na fase 2 (kNN, MDC euclidiano) empata com os melhores depois da seleção/redução? Hipótese: o kNN sobe por causa da maldição da dimensionalidade, até ~0,73–0,74, mas sem passar o teto, que parece ser o erro de Bayes.
+- **Comparações múltiplas (R-AVAL-9):** com ~40 combinações, diferenças inferiores a 1 dp contam como empates.
