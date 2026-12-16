@@ -376,3 +376,45 @@ Os pares redundantes aparecem sempre juntos e com pesos quase iguais (FBS ≈ Hb
 - **Cada combinação volta a passar pela sua grelha pequena:** os hiperparâmetros da fase 2 deixam de servir quando as features mudam (por exemplo, o melhor k do kNN com 2 dimensões não deve ser 41).
 - **Pergunta a responder:** um modelo fraco na fase 2 (kNN, MDC euclidiano) empata com os melhores depois da seleção/redução? Hipótese: o kNN sobe por causa da maldição da dimensionalidade, até ~0,73–0,74, mas sem passar o teto, que parece ser o erro de Bayes.
 - **Comparações múltiplas (R-AVAL-9):** com ~40 combinações, diferenças inferiores a 1 dp contam como empates.
+
+### A6 — Fase 3: seleção e redução de features (`src/diabetes_risk/features.py`, `models.py`, notebook 8.2)
+
+**Método:** Pipeline = pré-processamento → seleção/redução → classificador. A seleção KW usa o `SelectKBest` com o H do Kruskal-Wallis (`kw_scores`, scipy), recalculado em cada fold só com o treino desse fold (R-AVAL-1). As 5 variantes estão no registo `REDUCERS` (`models.py`): todas, KW top-k (k ∈ {2, 5, 10}, escolhido pela CV — decidido), PCA(4), PCA(12) e LDA(2). Cada par classificador × variante volta a passar pela grelha do classificador da fase 2 e pela da variante, na mesma CV 5×3. Figuras: `reports/figures/8.2-heatmap-variantes.png` e `8.2-kw-topk.png`.
+
+**Melhor F1-macro (média, 15 folds) de cada classificador × variante** (dp entre 0,004 e 0,011):
+
+| Modelo | Todas | KW top-k | PCA(4) | PCA(12) | LDA(2) |
+|---|---|---|---|---|---|
+| MDC euclidiano | 0,696 | 0,721 | 0,695 | 0,696 | **0,727** |
+| MDC Mahalanobis | **0,732** | **0,732** | 0,730 | **0,732** | 0,731 |
+| Fisher LDA | 0,725 | **0,727** | 0,723 | 0,725 | 0,725 |
+| Bayes gaussiano (QDA) | 0,738 | 0,743 | 0,742 | 0,744 | **0,745** |
+| kNN | 0,690 | 0,735 | 0,724 | 0,697 | **0,742** |
+| Árvore de decisão | 0,723 | 0,724 | 0,697 | 0,690 | **0,745** |
+| Random Forest | 0,740 | 0,741 | 0,727 | 0,719 | **0,746** |
+| SVM linear | **0,745** | 0,744 | 0,739 | 0,743 | 0,744 |
+
+**Melhor variante de cada classificador:**
+
+| Modelo | Variante | Parâmetros | F1-macro | Ganho vs todas | BACC | SS_High | SP_macro | PR_macro | ROC-AUC | Treino por fold |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Random Forest | LDA(2) | 300 árvores, max_depth = 5 | **0,746 ± 0,009** | +0,007 | 0,732 ± 0,010 | 0,682 ± 0,023 | 0,878 ± 0,005 | 0,767 ± 0,009 | 0,914 ± 0,004 | 4,9 s |
+| Bayes gaussiano (QDA) | LDA(2) | reg_param = 0,01 | 0,745 ± 0,008 | +0,008 | 0,730 ± 0,009 | 0,652 ± 0,024 | **0,880 ± 0,005** | **0,772 ± 0,008** | **0,916 ± 0,004** | 0,16 s |
+| Árvore de decisão | LDA(2) | max_depth = 2 | 0,745 ± 0,009 | +0,022 | 0,731 ± 0,012 | 0,674 ± 0,025 | 0,878 ± 0,005 | 0,768 ± 0,010 | 0,888 ± 0,006 | 0,15 s |
+| SVM linear | Todas | C = 0,1 | 0,745 ± 0,009 | 0,000 | 0,731 ± 0,011 | 0,704 ± 0,023 | 0,876 ± 0,005 | 0,763 ± 0,008 | — | 7,6 s |
+| kNN | LDA(2) | k = 81 | 0,742 ± 0,009 | **+0,052** | 0,727 ± 0,009 | 0,686 ± 0,021 | 0,875 ± 0,005 | 0,763 ± 0,008 | 0,915 ± 0,004 | 0,16 s |
+| MDC Mahalanobis | KW top-k | k = 10 | 0,732 ± 0,008 | 0,000 | **0,748 ± 0,009** | **0,732 ± 0,024** | 0,879 ± 0,004 | 0,740 ± 0,009 | — | 0,16 s |
+| Fisher LDA | KW top-k | k = 10 | 0,727 ± 0,007 | +0,002 | 0,705 ± 0,009 | 0,623 ± 0,024 | 0,870 ± 0,004 | 0,761 ± 0,005 | 0,914 ± 0,003 | 0,19 s |
+| MDC euclidiano | LDA(2) | — | 0,727 ± 0,007 | +0,032 | 0,742 ± 0,008 | 0,721 ± 0,023 | 0,878 ± 0,004 | 0,734 ± 0,007 | — | 0,11 s |
+
+### Observações da fase 3
+- **Hipótese confirmada: o kNN passa de pior a empatado com os melhores.** Com LDA(2) sobe de 0,690 para 0,742 (+0,052, ~6 dp). No KW top-k o máximo está em k = 5 (0,735) e o F1 cai com mais features (k = 10 → 0,709; todas → 0,690): é a **maldição da dimensionalidade** (T3) — cada feature inútil acrescenta ruído à distância e afasta os vizinhos verdadeiros.
+- **O teto mantém-se:** o máximo das ~40 combinações é 0,746. Seis modelos (RF, QDA, árvore, SVM linear, kNN, todos entre 0,742 e 0,746) estão dentro de 1 dp → empate. Com ~40 comparações, o primeiro lugar é em parte sorte (R-AVAL-9). Classificadores muito diferentes chegam todos ao mesmo valor → o limite parece ser o **erro de Bayes** (sobreposição das classes), não os modelos.
+- **O LDA(2) é a variante que mais ajuda, e põe os modelos "fracos" a funcionar:**
+  - **MDC euclidiano +0,032:** no espaço LDA a dispersão dentro das classes fica aproximadamente igual em todas as direções, por isso a distância euclidiana aproxima-se da de Mahalanobis (0,727 vs 0,732 do MDC de Mahalanobis). Liga o T4 ao T5.
+  - **Árvore +0,022 com profundidade 2:** a árvore só faz cortes paralelos aos eixos (T9); nas features originais a fronteira é oblíqua e tem de ser imitada com uma "escada" de cortes. No eixo LD1 a fronteira fica quase perpendicular ao eixo e 2 níveis chegam → árvore muito simples e interpretável.
+- **Os modelos lineares não mudam com nenhuma variante** (Fisher LDA, MDC de Mahalanobis, SVM linear: diferenças ≤ 0,002). Já encontram a direção discriminante e dão peso ≈ 0 às features inúteis. LDA(2) + Fisher LDA = 0,725 = Fisher LDA sozinho: o LDA(2) projeta nas direções que o próprio Fisher LDA usa para decidir.
+- **O PCA prejudica os modelos não lineares:** árvore 0,690 e RF 0,719 com PCA(12). O PCA não usa as classes (T4): roda o espaço pela variância, não pela separação, e mistura a glicemia com features inúteis. No kNN, PCA(4) (0,724) > PCA(12) (0,697): menos dimensões ajudam.
+- **Só a glicemia (KW, k = 2: FBS e HbA1c) já dá 0,70–0,72 em todos os modelos;** k = 5 acrescenta ~0,03 e a partir daí quase nada. A glicemia faz a maior parte do trabalho.
+- **O MDC de Mahalanobis continua com a melhor SS_High (0,732) e a melhor BACC (0,748).** Os modelos com LDA(2) ficam com SS_High 0,65–0,69 (o LDA(2) e o QDA usam os priors).
+- **Ótimos na borda da grelha** (árvore com LDA(2): depth 2, o mínimo; kNN com LDA(2): k = 81, o máximo; RF com LDA(2): depth 5, o mínimo). **Não se alargaram as grelhas:** estes modelos já estão no teto e qualquer ganho ficaria dentro do ruído (R-AVAL-9).

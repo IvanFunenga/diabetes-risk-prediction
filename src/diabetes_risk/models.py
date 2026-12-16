@@ -3,6 +3,8 @@
 Uso de IA: estrutura sugerida pelo Claude (Claude Code), revista e aplicada por mim.
 """
 from sklearn.base import clone
+from sklearn.decomposition import PCA
+from sklearn.feature_selection import SelectKBest
 from sklearn.discriminant_analysis import (LinearDiscriminantAnalysis,
                                            QuadraticDiscriminantAnalysis)
 from sklearn.ensemble import AdaBoostClassifier, RandomForestClassifier
@@ -13,6 +15,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 from diabetes_risk import config
 from diabetes_risk.classifiers import MinimumDistanceClassifier
+from diabetes_risk.features import kw_scores
 from diabetes_risk.preprocess import build_preprocessor
 
 # nome → (estimador com os parâmetros por omissão, grelha para a afinação)
@@ -37,6 +40,22 @@ MODELS = {
 }
 
 
-def make_pipeline(name: str) -> Pipeline:
-    """Pipeline = pré-processamento (D1–D11) + classificador, sempre uma cópia nova."""
-    return Pipeline([("pre", build_preprocessor()), ("clf", clone(MODELS[name][0]))])
+# Variantes de features da fase 3 (enunciado 3.3, Partes 6–7): nome → (transformador, grelha)
+REDUCERS = {
+    "Todas": ("passthrough", {}),
+    "KW top-k": (SelectKBest(kw_scores), {"k": [2, 5, 10]}),
+    "PCA(4)": (PCA(n_components=4), {}),
+    "PCA(12)": (PCA(n_components=12), {}),
+    "LDA(2)": (LinearDiscriminantAnalysis(n_components=2), {}),
+}
+
+
+def make_pipeline(name: str, reducer: str = "Todas") -> Pipeline:
+    """Pipeline = pré-processamento (D1–D11) + seleção/redução + classificador, sempre uma cópia nova.
+
+    A seleção/redução está dentro do Pipeline → é ajustada só ao treino de cada fold (R-AVAL-1).
+    """
+    red = REDUCERS[reducer][0]
+    return Pipeline([("pre", build_preprocessor()),
+                     ("red", red if red == "passthrough" else clone(red)),
+                     ("clf", clone(MODELS[name][0]))])
