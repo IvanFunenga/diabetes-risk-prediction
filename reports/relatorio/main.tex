@@ -1,0 +1,453 @@
+% Relatório — Previsão do risco de diabetes (Aprendizagem Computacional 2026-27, DEI-FCTUC)
+% Formato Springer LNCS, 1 coluna, máximo 10 páginas.
+%
+% Uso de IA: texto redigido pelo Claude (Claude Code) a partir de reports/DECISIONS.md e dos
+% resultados dos notebooks; decisões, verificação e revisão final pelo autor (ver AI_USAGE.md).
+
+\documentclass{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage[section,above]{placeins}  % figuras ficam dentro da sua secção
+\usepackage{hyperref}
+
+% Figuras: no repositório estão em reports/figures/; no Overleaf, copiar para figures/
+\graphicspath{{../figures/}{figures/}}
+
+\begin{document}
+
+\title{Previsão do Risco de Diabetes com Classificadores Clássicos}
+
+\author{Ivan Funenga (2023222432) \and Francisco Martins ()}
+\institute{Departamento de Engenharia Informática, Universidade de Coimbra}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho compara classificadores clássicos na previsão do risco de diabetes em três classes
+(Low, Moderate, High), num conjunto de dados sintético de 15\,000 pacientes com 17 features
+demográficas, clínicas e de estilo de vida. Seguiu-se um protocolo sem fuga de informação: um
+conjunto de teste estratificado de 20\%, usado uma única vez, e validação cruzada estratificada
+5$\times$3 no treino, com o pré-processamento, a seleção e a redução de features dentro de um
+\emph{Pipeline}. Avaliaram-se dez classificadores, do classificador de distância mínima ao
+AdaBoost, primeiro com os parâmetros por omissão e depois afinados e combinados com seleção por
+Kruskal-Wallis, PCA e LDA. Seis modelos muito diferentes convergem para um F1-macro de cerca de
+0,745; as curvas de aprendizagem e a análise de erros indicam que este teto resulta da
+sobreposição das classes nos dados, e não dos modelos. O modelo final, um SVM linear, obtém no
+teste um F1-macro de 0,745 [0,727; 0,765], igual à estimativa da validação cruzada.
+
+\keywords{Classificação multiclasse \and Seleção de features \and Validação cruzada \and Erro de Bayes}
+\end{abstract}
+
+% ------------------------------------------------------------------------------------------
+\section{Introdução}
+
+A diabetes tipo 2 pode desenvolver-se sem sintomas durante anos, e detetar cedo os pacientes de
+risco permite intervir antes das complicações. O objetivo deste trabalho é prever o risco de
+diabetes de um paciente em três níveis, para apoiar o rastreio: os pacientes de risco alto seriam
+encaminhados para acompanhamento clínico.
+
+Cada instância é um paciente, descrito por um vetor de $D = 17$ features, e o espaço de
+interpretação é $\Omega = \{\text{Low}, \text{Moderate}, \text{High}\}$, com $c = 3$. Como o
+conjunto de dados tem rótulos, trata-se de classificação supervisionada multiclasse. Os erros não
+têm todos o mesmo custo: o pior é prever Low para um paciente High, que ficaria sem
+acompanhamento.
+
+As classes estão desequilibradas (60/25/15\%), por isso a accuracy não serve como métrica: um
+classificador que responde sempre Low tem 60\% de accuracy, mas um F1-macro de apenas 0,25. A
+métrica principal é o F1-macro, em que cada classe pesa o mesmo. As métricas secundárias, com a
+notação das aulas~\cite{slides}, são a \emph{balanced accuracy} (BACC), a sensibilidade da classe
+High (SS\_High), que controla o pior erro, a especificidade e a precisão macro (SP\_macro,
+PR\_macro) e a ROC-AUC (\emph{one-vs-rest}).
+
+A Secção~\ref{sec:dados} descreve os dados, a Secção~\ref{sec:metodo} a metodologia e a
+Secção~\ref{sec:resultados} os resultados. A Secção~\ref{sec:conclusao} conclui.
+
+% ------------------------------------------------------------------------------------------
+\section{Dados e Análise Exploratória}\label{sec:dados}
+
+O conjunto \emph{Diabetes Risk Prediction}~\cite{dataset} é público (licença CC0) e sintético,
+gerado num contexto de cidades indianas. Tem 15\,000 pacientes e 19 colunas: um identificador, o
+alvo e 17 features. Destas, 9 são numéricas (idade, IMC, horas de sono, nível de stress, glicemia
+em jejum (FBS), HbA1c, pressão sistólica e diastólica, perímetro da cintura) e 8 categóricas
+(género, cidade, histórico familiar, dieta, tabagismo, atividade física, consumo de álcool,
+rendimento). As classes distribuem-se em Low 60\%, Moderate 25\% e High 15\%.
+
+A análise exploratória foi feita só no treino (Secção~\ref{sec:protocolo}), para que o teste não
+influenciasse nenhuma decisão. Há valores em falta apenas em três categóricas: consumo de álcool
+(25,1\%), tabagismo (3,3\%) e rendimento (3,0\%). A proporção de falta é igual nas três classes,
+logo faltar um valor não traz informação sobre o risco; como remover as linhas custaria 25\% do
+treino, os valores em falta passaram a ser uma categoria \emph{Unknown}. Há 2 linhas com pressão
+sistólica $\leq$ diastólica, fisiologicamente impossíveis.
+
+A Figura~\ref{fig:eda} resume o que separa as classes: a glicemia (FBS e HbA1c) separa bem, a
+idade, o IMC e a sistólica pouco, e o sono nada; das categóricas, só o histórico familiar e a atividade física
+discriminam. Os outliers da FBS (regra do IQR) são quase todos High (338 de 340): não são erros,
+mas os doentes mais graves, por isso foram mantidos. Há dois pares redundantes: IMC e cintura
+($r = 0{,}94$), e FBS e HbA1c ($r = 0{,}91$).
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=\textwidth]{3.0-eda-classes.png}
+\caption{Distribuição de features representativas por classe no treino: separação forte (FBS,
+HbA1c), fraca (idade, IMC, sistólica) e nula (sono), e as duas categóricas que
+discriminam. Nas restantes categóricas as classes diferem 1 a 2 pontos percentuais.}
+\label{fig:eda}
+\end{figure}
+
+Os dados têm uma limitação importante: o rótulo não segue os critérios clínicos. 78,6\% dos
+pacientes Low têm FBS $\geq 126$~mg/dL, o limiar de diagnóstico de diabetes da ADA~\cite{ada}, e a
+FBS média do treino (168,7~mg/dL) está acima desse limiar. As conclusões valem para este gerador
+sintético, não para pacientes reais.
+
+% ------------------------------------------------------------------------------------------
+\section{Metodologia}\label{sec:metodo}
+
+\subsection{Protocolo de avaliação}\label{sec:protocolo}
+
+Antes de qualquer análise, separou-se um conjunto de teste de 20\% (3000 pacientes), estratificado
+pela classe e com \emph{seed} fixa (42). Os identificadores ficaram guardados e o conjunto só foi
+usado uma vez, no modelo final: se servisse para escolher modelos ou hiperparâmetros deixaria de
+ser independente e daria uma estimativa otimista. Todas as decisões usaram validação cruzada
+estratificada com 5 folds repetida 3 vezes no treino, o que dá 15 resultados por configuração,
+reportados como média $\pm$ desvio padrão. A estratificação mantém as proporções 60/25/15 em cada
+fold; sem ela, um fold com poucos High teria um F1 instável nessa classe.
+
+Tudo o que aprende com os dados (escala, codificação, seleção e redução) foi colocado dentro de um
+\emph{Pipeline} do scikit-learn~\cite{sklearn}, ajustado só ao treino de cada fold, para evitar
+fuga de informação (\emph{data leakage}). O avaliador foi validado com o classificador da classe
+maioritária, cujos valores (F1-macro 0,250, BACC 0,333, SP\_macro 0,667) coincidem com os
+calculados à mão.
+
+\subsection{Pré-processamento}
+
+As duas linhas com pressão impossível foram removidas do treino, ficando 11\,998 pacientes; o
+teste não foi alterado. Os outliers foram mantidos (Secção~\ref{sec:dados}). As features numéricas
+foram standardizadas: o kNN e o SVM dependem de distâncias e, sem escala, a FBS (72 a 400~mg/dL)
+dominaria a HbA1c (4,8 a 13,4\%). A atividade física foi codificada como ordinal
+(Active $<$ Moderate $<$ Sedentary), porque a ordem existe e acompanha o risco. As restantes
+categóricas foram codificadas em \emph{one-hot}, com a categoria \emph{Unknown}; o tabagismo, o
+álcool e o rendimento poderiam ser ordinais, mas \emph{Unknown} não tem lugar numa ordem e estas
+features quase não discriminam. A cidade foi removida: não discrimina e daria 18 colunas binárias
+raras. O \emph{one-hot} descarta uma categoria por feature, porque com todas as colunas as de cada
+feature somam 1: isso cria colinearidade perfeita e torna a matriz de covariância $C$ singular,
+impedindo o cálculo de $C^{-1}$ no MDC de Mahalanobis, no Fisher LDA e no Bayes gaussiano. O
+resultado são 25 colunas ($N/D \approx 480$).
+
+\subsection{Seleção e redução de features}\label{sec:selecao}
+
+A relevância de cada feature foi medida com o teste de Kruskal-Wallis~\cite{scipy}, aplicado às
+features com ordem, e com a ROC-AUC \emph{one-vs-rest} de cada feature isolada
+(Tabela~\ref{tab:kw}).
+
+\begin{table}[H]  % [H]: fica exatamente aqui
+\centering
+\caption{Ranking das features no treino (11\,998 pacientes): estatística $H$ do Kruskal-Wallis e
+ROC-AUC \emph{one-vs-rest}. As categorias das features nominais ficam todas entre 0,500 e 0,518.}
+\label{tab:kw}
+\begin{tabular}{lrcc}
+\toprule
+Feature & $H$ & AUC High vs resto & AUC macro \\
+\midrule
+fasting\_blood\_sugar      & 6473 & 0,949 & 0,860 \\
+hba1c\_level               & 6232 & 0,942 & 0,853 \\
+age                        & 1083 & 0,658 & 0,649 \\
+bmi                        &  917 & 0,658 & 0,637 \\
+waist\_circumference\_cm   &  776 & 0,646 & 0,626 \\
+blood\_pressure\_systolic  &  570 & 0,619 & 0,608 \\
+blood\_pressure\_diastolic &  351 & 0,592 & 0,584 \\
+family\_history\_diabetes  &  335 & 0,564 & 0,568 \\
+physical\_activity\_level  &  321 & 0,593 & 0,576 \\
+stress\_level              &  116 & 0,547 & 0,548 \\
+hours\_sleep\_per\_night   &   19 & 0,519 & 0,520 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Com $N \approx 12\,000$ todos os p-values são quase nulos (até o sono tem
+$p \approx 7 \cdot 10^{-5}$), por isso as features foram ordenadas pela estatística $H$. Os dois
+critérios concordam: a FBS e a HbA1c dominam, com um $H$ seis vezes maior do que o da terceira
+feature (idade); o sono e as nominais (AUC entre 0,500 e 0,518) são praticamente inúteis. Como a
+FBS e a HbA1c são redundantes, há na prática um único sinal forte, a glicemia. A ROC-AUC mostra
+também que a Moderate é a classe mais difícil: com a FBS, a AUC da Moderate contra as outras é
+0,721, contra 0,949 da High, porque a classe do meio não pode ser isolada por um único limiar.
+
+Na redução de dimensionalidade, o PCA precisa de 12 componentes para reter 90\% da variância (o
+critério de Kaiser indica 4): a variância está espalhada e o PCA, por não usar as classes, mistura
+a glicemia com features que não discriminam. O LDA dá no máximo $c - 1 = 2$ componentes, e a
+primeira (LD1) explica 98,7\% da separação entre classes: o problema é praticamente
+unidimensional, com as classes ordenadas ao longo de um eixo dominado pela glicemia.
+
+Não se usaram o Fisher score nem o mRMR (fora da lista do enunciado e, com dois pares redundantes
+tão claros, dariam o mesmo ranking), nem \emph{wrappers}, que seriam caros e arriscariam
+sobreajustar a validação. Os rankings acima servem para analisar; nos modelos, a seleção e a
+redução são feitas dentro do \emph{Pipeline}, com o número de features escolhido pela validação
+cruzada.
+
+\subsection{Classificadores e afinação}
+
+Avaliaram-se os dez classificadores do enunciado: MDC euclidiano e de Mahalanobis, Fisher LDA,
+Bayes gaussiano (QDA), kNN, SVM linear e com kernel RBF, árvore de decisão, Random Forest e
+AdaBoost. O MDC foi implementado em NumPy~\cite{numpy}, porque o scikit-learn só tem a versão
+euclidiana: $g_k(x) = m_k^T A x - \frac{1}{2} m_k^T A m_k$, com $A = I$ (euclidiano) ou
+$A = C^{-1}$ (Mahalanobis, com $C$ igual à média das covariâncias das classes). As previsões do MDC
+euclidiano coincidem exatamente com as do \texttt{NearestCentroid} do scikit-learn. Os baselines
+são a classe maioritária (ingénuo) e o MDC euclidiano (simples).
+
+A experimentação teve três fases: (1) todos os classificadores com os parâmetros por omissão;
+(2) afinação de todos com grelhas pequenas dos hiperparâmetros principais, na mesma validação
+cruzada, para nenhum ser descartado por um mau valor por omissão (as grelhas do QDA, do SVM RBF e
+do AdaBoost foram alargadas quando o ótimo ficou na borda); (3) os sete classificadores mais
+rápidos e o SVM linear combinados com quatro variantes de features dentro do \emph{Pipeline}.
+As variantes são a seleção dos $k$ melhores pelo Kruskal-Wallis ($k \in \{2, 5, 10\}$, escolhido pela
+validação), PCA(4), PCA(12) e LDA(2), e cada combinação foi afinada de novo. O SVM RBF ficou fora da fase 3 por ser lento e dar o
+mesmo que o SVM linear; o AdaBoost, por ser lento e ficar abaixo dos melhores.
+
+O critério de escolha foi o maior F1-macro médio. Como se compararam cerca de 40 combinações,
+diferenças inferiores a um desvio padrão foram tratadas como empates. Os hiperparâmetros foram
+escolhidos na mesma validação cruzada em que são reportados, por isso esses valores são
+ligeiramente otimistas; a estimativa honesta é a do teste.
+
+% ------------------------------------------------------------------------------------------
+\section{Resultados}\label{sec:resultados}
+
+\subsection{Afinação dos classificadores}
+
+A Tabela~\ref{tab:fase2} mostra a melhor configuração de cada classificador depois da afinação, e
+a Figura~\ref{fig:afinacao} a evolução do F1-macro com cada hiperparâmetro. O baseline ingénuo
+fica em 0,250 e o MDC euclidiano já atinge 0,696: como as classes estão ordenadas ao longo de um
+eixo, fronteiras lineares entre as médias resolvem boa parte do problema. O MDC de Mahalanobis
+sobe para 0,732 (+0,036, cerca de 4 desvios padrão), porque $C^{-1}$ tem em conta as correlações e
+as variâncias diferentes das features.
+
+No topo, o SVM linear (0,745), o SVM RBF (0,743), o Random Forest (0,740) e o QDA (0,738) estão
+dentro de um desvio padrão: não há vencedor. Os que mais ganharam com a afinação foram os mal
+configurados por omissão: a árvore (+0,072 face à árvore sem limite de profundidade), o QDA
+(+0,042) e o kNN (+0,035 face a $k = 5$); os do topo quase não mudaram.
+
+\begin{table}[t]
+\centering
+\caption{Melhor configuração de cada classificador na validação cruzada 5$\times$3 (todas as
+features), média $\pm$ desvio padrão dos 15 resultados. O SVM foi treinado sem estimativa de
+probabilidades, por isso não tem ROC-AUC.}
+\label{tab:fase2}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+Classificador & Hiperparâmetros & F1-macro & SS\_High & ROC-AUC \\
+\midrule
+SVM linear            & $C = 0{,}1$                    & 0,745 $\pm$ 0,009 & 0,704 $\pm$ 0,023 & --- \\
+SVM RBF               & $C = 10$, $\gamma = 0{,}001$   & 0,743 $\pm$ 0,009 & 0,692 $\pm$ 0,025 & --- \\
+Random Forest         & 100 árvores, prof. 10          & 0,740 $\pm$ 0,009 & 0,696 $\pm$ 0,028 & 0,914 \\
+Bayes gaussiano (QDA) & $r = 0{,}2$                    & 0,738 $\pm$ 0,008 & 0,629 $\pm$ 0,022 & 0,914 \\
+MDC Mahalanobis       & ---                            & 0,732 $\pm$ 0,008 & 0,736 $\pm$ 0,020 & --- \\
+AdaBoost              & 500 estim., lr $= 1{,}0$       & 0,727 $\pm$ 0,010 & 0,730 $\pm$ 0,028 & 0,740 \\
+Fisher LDA            & ---                            & 0,725 $\pm$ 0,007 & 0,624 $\pm$ 0,024 & 0,913 \\
+Árvore de decisão     & prof. 5                        & 0,723 $\pm$ 0,010 & 0,658 $\pm$ 0,044 & 0,900 \\
+MDC euclidiano        & ---                            & 0,696 $\pm$ 0,007 & 0,749 $\pm$ 0,026 & --- \\
+kNN                   & $k = 41$                       & 0,690 $\pm$ 0,008 & 0,585 $\pm$ 0,018 & 0,901 \\
+\midrule
+Classe maioritária    & ---                            & 0,250 $\pm$ 0,000 & 0,000 $\pm$ 0,000 & 0,500 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As curvas da Figura~\ref{fig:afinacao} ilustram o compromisso entre bias e variância. A árvore
+sub-ajusta com profundidade 2 e 3, atinge o máximo em 5 e sobreajusta a partir daí. No kNN, $k = 1$
+sobreajusta (0,621) e o F1 estabiliza a partir de $k = 41$. No QDA, a regularização substitui
+$C_i$ por $(1-r)\,C_i + r I$: com $r = 0$ é o QDA puro, que sobreajusta (0,696); com $r = 1$ é o
+MDC euclidiano com priors (0,699); o máximo está em $r = 0{,}2$. No SVM RBF, $\gamma = 1$ torna o
+kernel demasiado local e o F1 cai para o nível da classe maioritária, enquanto um $\gamma$ pequeno
+dá um kernel quase linear, com o mesmo resultado do SVM linear. Por sua vez, o $C$ do SVM linear
+quase não altera o F1 (de 0,743 a 0,745 com $C$ entre 0,01 e 10). Estes dois factos indicam que a fronteira
+entre as classes é essencialmente linear. No AdaBoost, mais estimadores sobem o F1 mas descem a
+ROC-AUC (0,740, contra cerca de 0,91 nos outros): as pontuações que produz ordenam mal os
+pacientes, embora a decisão final seja razoável.
+
+\subsection{Seleção e redução de features}
+
+A Tabela~\ref{tab:fase3} compara as variantes de features. O kNN é o que mais ganha: passa de
+0,690 para 0,742 com LDA(2) (+0,052, cerca de 6 desvios padrão). Com a seleção por
+Kruskal-Wallis, o seu máximo está em $k = 5$ (0,735) e o F1 desce com mais features: é a maldição
+da dimensionalidade, em que cada feature inútil acrescenta ruído à distância e afasta os vizinhos
+verdadeiros. O LDA(2) ajuda também o MDC euclidiano (+0,032), porque no espaço LDA a dispersão
+dentro das classes fica aproximadamente igual em todas as direções e a distância euclidiana
+aproxima-se da de Mahalanobis. E permite que uma árvore de profundidade 2 atinja 0,745: a árvore só
+faz cortes paralelos aos eixos, e no eixo LD1 a fronteira, que era oblíqua, fica perpendicular.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{8.1-afinacao.png}
+\caption{Evolução do F1-macro (média $\pm$ desvio padrão, validação cruzada 5$\times$3) com os
+hiperparâmetros de cada classificador. Cada eixo vertical tem uma amplitude mínima de 0,05.}
+\label{fig:afinacao}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Melhor F1-macro (média, validação cruzada 5$\times$3) de cada classificador com cada
+variante de features. Desvios padrão entre 0,004 e 0,011. Cada combinação foi afinada de novo.}
+\label{tab:fase3}
+\begin{tabular}{lccccc}
+\toprule
+Classificador & Todas & KW top-$k$ & PCA(4) & PCA(12) & LDA(2) \\
+\midrule
+MDC euclidiano        & 0,696 & 0,721 & 0,695 & 0,696 & 0,727 \\
+MDC Mahalanobis       & 0,732 & 0,732 & 0,730 & 0,732 & 0,731 \\
+Fisher LDA            & 0,725 & 0,727 & 0,723 & 0,725 & 0,725 \\
+Bayes gaussiano (QDA) & 0,738 & 0,743 & 0,742 & 0,744 & 0,745 \\
+kNN                   & 0,690 & 0,735 & 0,724 & 0,697 & 0,742 \\
+Árvore de decisão     & 0,723 & 0,724 & 0,697 & 0,690 & 0,745 \\
+Random Forest         & 0,740 & 0,741 & 0,727 & 0,719 & 0,746 \\
+SVM linear            & 0,745 & 0,744 & 0,739 & 0,743 & 0,744 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Os modelos lineares (Fisher LDA, MDC de Mahalanobis, SVM linear) não mudam com nenhuma variante:
+já encontram a direção discriminante e dão peso quase nulo às features inúteis. O PCA prejudica os
+modelos não lineares (árvore 0,690 e Random Forest 0,719 com PCA(12)), porque roda o espaço pela
+variância e não pela separação. Só com a FBS e a HbA1c ($k = 2$), todos os modelos chegam a
+0,70 a 0,72. O máximo das cerca de 40 combinações é 0,746 (Random Forest com LDA(2)). Cinco
+modelos ficam entre 0,742 e 0,746 e, com o SVM RBF (0,743, Tabela~\ref{tab:fase2}), são seis
+empatados dentro de um desvio padrão.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{8.3-curvas-aprendizagem.png}
+\caption{Curvas de aprendizagem (F1-macro de treino e de validação, validação cruzada
+5$\times$3) dos seis modelos analisados.}
+\label{fig:curvas}
+\end{figure}
+
+\subsection{Diagnóstico do teto de desempenho}\label{sec:teto}
+
+Como nenhuma variação de modelo, hiperparâmetros ou features passou de 0,746, analisou-se se o
+teto vem dos dados, com cinco dos modelos empatados (todos menos o SVM RBF, pelo custo) e o MDC
+de Mahalanobis. As curvas de aprendizagem (Figura~\ref{fig:curvas}) estabilizam cedo: com 10\%
+do treino estes seis modelos já atingem 0,71 a 0,73, e com o treino todo a diferença entre
+treino e validação é de apenas 0,003 a 0,009. O problema é de bias e não de variância. Não é falta
+de flexibilidade, porque o Random Forest e o kNN são flexíveis e ficam no mesmo valor: as classes
+sobrepõem-se no espaço das features, e mais dados não ajudariam.
+
+Nas previsões \emph{out-of-fold}, 13,3\% dos pacientes são mal classificados pelos seis modelos,
+o que corresponde a cerca de 62\% dos erros de cada um. Destes, só 1,7\% são confusões
+entre High e Low; os restantes são entre classes vizinhas, e estes pacientes têm features típicas da
+classe vizinha. Por exemplo, a FBS mediana dos Low que todos erram é 184~mg/dL, igual à da
+Moderate (183), contra 143 nos Low que nenhum modelo erra. A Moderate é o ponto fraco: F1 de cerca
+de 0,60, contra 0,88 na Low e 0,75 na High.
+
+Por último, testaram-se features clínicas de nível mais alto: categorias da FBS e da HbA1c pelos
+limiares da ADA, contagem de fatores de risco e interações (idade $\times$ IMC,
+FBS $\times$ HbA1c). Nenhuma alterou o F1-macro além de um desvio padrão, o que é coerente com o
+rótulo não seguir os critérios clínicos (Secção~\ref{sec:dados}).
+
+\subsection{Modelo final e avaliação no conjunto de teste}
+
+Perante o empate no F1-macro, o desempate seguiu a hierarquia de métricas definida à partida: a
+SS\_High, que mede o erro clinicamente mais grave. Entre os seis modelos empatados, o SVM linear
+($C = 0{,}1$, todas as features) tem a maior SS\_High (0,704, contra 0,652 a 0,692 nos restantes).
+É também coerente com a fronteira linear do problema, estável em relação a $C$, e interpretável
+pelos pesos, porque usa as features originais. O \emph{Pipeline} final foi treinado com os
+11\,998 pacientes do treino e avaliado uma única vez no teste, juntamente com os dois baselines.
+
+\begin{table}[t]
+\centering
+\caption{Resultados no conjunto de teste (3000 pacientes, usado uma única vez), com intervalos de
+confiança de 95\% por bootstrap (1000 reamostragens). Na última linha, a estimativa da validação
+cruzada 5$\times$3 do modelo final.}
+\label{tab:teste}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+Modelo & F1-macro & BACC & SS\_High & ROC-AUC \\
+\midrule
+Classe maioritária & 0,250 [0,245; 0,254] & 0,333 & 0,000 & 0,500 \\
+MDC euclidiano     & 0,692 [0,675; 0,711] & 0,704 [0,685; 0,724] & 0,733 [0,691; 0,779] & --- \\
+\textbf{SVM linear} & \textbf{0,745} [0,727; 0,765] & \textbf{0,731} [0,713; 0,751] & 0,711 [0,669; 0,755] & \textbf{0,916} \\
+\midrule
+SVM linear (CV) & 0,745 $\pm$ 0,009 & 0,731 $\pm$ 0,011 & 0,704 $\pm$ 0,023 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O F1-macro no teste é 0,745 [0,727; 0,765], igual ao da validação cruzada
+(Tabela~\ref{tab:teste}); todas as métricas ficam a menos de 0,3 desvios padrão da estimativa da
+validação, por isso o otimismo da afinação é desprezável. O modelo bate o MDC euclidiano por
++0,053, com intervalos sem sobreposição. Na SS\_High, o MDC euclidiano fica à frente (0,733 contra
+0,711), mas os intervalos sobrepõem-se muito e a diferença não é significativa.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{9.0-matriz-confusao-teste.png}
+\caption{Matriz de confusão do SVM linear no conjunto de teste.}
+\label{fig:cm}
+\end{figure}
+
+A matriz de confusão (Figura~\ref{fig:cm}) confirma o diagnóstico da
+Secção~\ref{sec:teto}: o F1 por classe é 0,885 (Low), 0,585 (Moderate) e 0,765 (High). Dos 450
+High, 130 não são detetados: 126 são previstos como Moderate e só 4 como Low (0,9\%). Os High não
+detetados parecem-se com os Moderate (FBS mediana de 195~mg/dL, contra 181 nos Moderate e 231 nos
+High detetados). A inspeção manual dos 4 High previstos como Low mostra valores típicos de Low ou
+Moderate; um deles, por exemplo, tem 31 anos, IMC 16,7, é ativo e não tem histórico familiar.
+Pelas features, nenhum critério os poria em High, o que aponta para ruído no rótulo do gerador
+sintético.
+
+Os pesos $w$ do SVM (um vetor por par de classes, estratégia OAO) confirmam a análise da
+Secção~\ref{sec:selecao}: a FBS ($|w|$ médio 1,46) e a HbA1c (1,21) dominam, seguidas da idade
+(0,53), do histórico familiar (0,37) e do IMC (0,31); as features de estilo de vida têm pesos
+próximos de zero.
+
+% ------------------------------------------------------------------------------------------
+\section{Conclusão}\label{sec:conclusao}
+
+Compararam-se os dez classificadores do enunciado na previsão do risco de diabetes, com um
+protocolo sem fuga de informação. O SVM linear obteve no teste um F1-macro de 0,745
+[0,727; 0,765], igual à estimativa da validação cruzada e claramente acima dos baselines (0,250 e
+0,692). Seis classificadores muito diferentes chegam ao mesmo valor, e a análise do teto indica
+que o limite está na sobreposição das classes nos dados, não nos modelos. Como os dados são
+sintéticos e o rótulo não segue os critérios clínicos, o modelo não deve ser aplicado a pacientes
+reais.
+
+% ------------------------------------------------------------------------------------------
+\section*{Uso de IA Generativa}
+
+Foi usada IA generativa (Claude, via Claude Code) para apoio ao código, à análise e à redação
+deste texto; as decisões e a verificação dos resultados são do autor. Código, notebooks e registo
+detalhado (\texttt{AI\_USAGE.md}): \url{https://github.com/IvanFunenga/diabetes-risk-prediction}.
+
+% ------------------------------------------------------------------------------------------
+\begin{thebibliography}{6}
+
+\bibitem{dataset}
+Aggarwal, M.: Diabetes Risk Prediction (dataset). Kaggle,
+\url{https://www.kaggle.com/datasets/mansiaggarwal88/diabetes-risk-prediction}. Licença CC0.
+
+\bibitem{ada}
+American Diabetes Association Professional Practice Committee: 2. Diagnosis and Classification
+of Diabetes: Standards of Care in Diabetes---2024. Diabetes Care \textbf{47}(Suppl.~1), S20--S42
+(2024)
+
+\bibitem{sklearn}
+Pedregosa, F., et al.: Scikit-learn: Machine Learning in Python. Journal of Machine Learning
+Research \textbf{12}, 2825--2830 (2011)
+
+\bibitem{scipy}
+Virtanen, P., et al.: SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python.
+Nature Methods \textbf{17}, 261--272 (2020)
+
+\bibitem{numpy}
+Harris, C.R., et al.: Array programming with NumPy. Nature \textbf{585}, 357--362 (2020)
+
+\bibitem{slides}
+% TODO: nome dos docentes
+Aprendizagem Computacional: Slides das aulas teóricas T1--T11. DEI-FCTUC (2026)
+
+\end{thebibliography}
+
+\end{document}
